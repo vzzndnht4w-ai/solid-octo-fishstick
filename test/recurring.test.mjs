@@ -97,3 +97,11 @@ test('goalSaved и goalState', () => {
   assert.equal(goalState(g, 1200000, '2026-11-04').done, true);
   assert.equal(goalState({ target: 100, deadline: '2026-01-01' }, 0, '2026-11-04').overdue, true);
 });
+
+test('два телефона независимо создают одинаковые id за месяц, разные правила не склеиваются', () => {
+  const phone = () => ({ txs: [], recurring: [rent(), rent({ id: 'r2' })] });
+  const a = applyRecurring(phone(), '2026-09-10');
+  const b = applyRecurring(phone(), '2026-09-10');
+  assert.equal(new Set([...a, ...b].map(t => t.id)).size, 4);
+  assert.deepEqual(a.map(t => t.id), b.map(t => t.id));
+});

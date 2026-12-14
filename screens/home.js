@@ -1,4 +1,4 @@
-import { balancesByMethod, debt, stats, inMonth, other, reservedInGoals } from '../ledger.js';
+import { INCOME_CATEGORIES, balancesByMethod, debt, stats, inMonth, other, reservedInGoals } from '../ledger.js';
 import { ic, av, esc, nameOf, init, feminine, money as fm, monthLabel, dayLabel, $, $$ } from '../core.js';
 import widgets from '../widgets/index.js';
 import { debtAgeDays, plural } from '../lib/tools.js';
@@ -31,8 +31,9 @@ const MON = ['янв', 'фев', 'мар', 'апр', 'мая', 'июн', 'июл
 const CHART_H = 190, SPIKE_STEP = 3, MIN_POINTS = 7;   // высота графика; шаг «шипов» на 90 днях; минимум точек
 let period = 30, resizeWatch = null;
 
-const isHidden = () => { try { return localStorage.getItem(HIDE_KEY) === '1'; } catch { return false; } };
-const setHidden = (v) => { try { v ? localStorage.setItem(HIDE_KEY, '1') : localStorage.removeItem(HIDE_KEY); } catch {} };
+let hiddenFallback;
+const isHidden = () => { try { return hiddenFallback ?? (localStorage.getItem(HIDE_KEY) === '1'); } catch { return hiddenFallback ?? false; } };
+const setHidden = (v) => { try { v ? localStorage.setItem(HIDE_KEY, '1') : localStorage.removeItem(HIDE_KEY); hiddenFallback = undefined; } catch { hiddenFallback = v; } };
 const shortDate = (ymd) => `${+ymd.slice(8)} ${MON[+ymd.slice(5, 7) - 1]}`;
 
 // ---------- Разметка ----------
@@ -42,27 +43,34 @@ const bell = (viewer) => {
   return `<button class="bell" data-inbox aria-label="Что нового${n ? `: непрочитанных ${n}` : ''}">${ic('bell')}${n ? `<span class="bn" aria-hidden="true">${n > 99 ? '99+' : n}</span>` : ''}</button>`;
 };
 
-function heroHtml(all, d) {
-  const bm = balancesByMethod(all), total = bm.joint.card + bm.joint.cash, reserved = reservedInGoals(all);
-  const sub = reserved ? `свободно ${fm(total - reserved)} · в целях ${fm(reserved)}` : `карта ${fm(bm.joint.card)} · наличные ${fm(bm.joint.cash)}`;
-  const settle = d
-    ? `<button class="act" data-settle>${ic('check')}Рассчитаться<i>${fm(Math.abs(d))}</i></button>`
-    : `<button class="act" disabled>${ic('check')}Квиты</button>`;
-  return `<section class="hero${isHidden() ? ' hide' : ''}" data-hero aria-label="Общий баланс"><i class="bl b1"></i><i class="bl b2"></i><i class="bl b3"></i>
-    <div class="hl"><span>Общий баланс</span><button class="eye" data-eye aria-pressed="${isHidden()}" aria-label="Скрыть сумму"><span class="on">${ic('eye')}</span><span class="off">${ic('eyeoff')}</span></button></div>
-    <div class="bal" data-bal>${fm(total)}</div><div class="hs">${sub}</div>
-    <div class="acts"><button class="act" data-act="add">${ic('plus')}Операция</button><button class="act" data-act="transfer">${ic('swap')}Перевод</button>${settle}</div></section>`;
+function heroHtml(all, hidden) {
+  const eye = `<button class="eye" data-eye aria-pressed="${hidden}" aria-label="${hidden ? 'Показать суммы на главной' : 'Скрыть суммы на главной'}">${ic(hidden ? 'eyeoff' : 'eye')}</button>`;
+  if (hidden) return `<section class="hero" data-hero><div class="hl"><span>Суммы скрыты</span>${eye}</div>
+    <div class="bal" aria-hidden="true">••••••</div><button class="reveal" data-reveal>Показать данные</button></section>`;
+  const { card, cash } = balancesByMethod(all).joint, total = card + cash, reserved = reservedInGoals(all);
+  const detail = (label, amount) => `<div><span>${label}</span><b>${fm(amount)}</b></div>`;
+  const amount = fm(total - reserved);
+  return `<section class="hero" data-hero aria-label="Общий баланс">
+    <div class="hl"><span>${reserved ? 'Свободно в общем кошельке' : 'Общий баланс'}</span>${eye}</div>
+    <div class="bal${amount.length > 12 ? ' compact' : ''}" data-bal>${amount}</div>
+    ${!all.length ? '' : `<div class="breakdown">${reserved ? detail('Всего', total) + detail('В целях', reserved) : detail('На карте', card) + detail('Наличные', cash)}</div>`}</section>`;
 }
 
-function debtHtml(all, d, today) {
-  if (!d) return '';
+function actionsHtml(all, d, today) {
+  if (!all.length) return `<section class="first-money">
+    <b>С чего начнём?</b><p>Запишите доход в личный или общий кошелёк. Если уже потратились вдвоём, добавьте покупку.</p>
+    <button class="primary" data-act="income">Записать доход</button>
+    <button class="linkbtn" data-act="expense">Разделить покупку</button></section>`;
   const debtor = d > 0 ? 'dinara' : 'max';
-  return `<p class="debtline">${esc(nameOf(debtor))} → ${esc(nameOf(other(debtor)))} <b>${fm(Math.abs(d))}</b></p>${debtNote(all, d, today)}`;
+  const settlement = d ? `<p class="debtline">${esc(nameOf(debtor))} → ${esc(nameOf(other(debtor)))} <b>${fm(Math.abs(d))}</b></p>${debtNote(all, d, today)}` : '';
+  return `${settlement}<div class="row home-actions">
+    ${d ? '<button class="linkbtn" data-settle>Рассчитаться</button>' : '<span class="muted sm">Долгов нет</span>'}
+    <button class="linkbtn" data-act="transfer">${ic('swap')} Перевести</button></div>`;
 }
 
 const chartHtml = () => `<section class="panel" aria-label="Динамика общего баланса">
-  <div class="ph"><h2 class="ptitle">Динамика</h2><div class="pseg" role="group" aria-label="Период"><i class="pill" data-pill></i>${PERIODS.map(([n, l]) => `<button type="button" data-period="${n}" class="${n === period ? 'on' : ''}" aria-pressed="${n === period}">${l}</button>`).join('')}</div></div>
-  <div class="cbig"><span class="cval" data-cval></span><span class="delta" data-cdelta></span></div>
+  <div class="ph"><h2 class="ptitle">Общий баланс</h2><div class="pseg" role="group" aria-label="Период"><i class="pill" data-pill></i>${PERIODS.map(([n, l]) => `<button type="button" data-period="${n}" class="${n === period ? 'on' : ''}" aria-pressed="${n === period}">${l}</button>`).join('')}</div></div>
+  <div class="muted sm" data-change-label>Изменение за период</div><div class="cbig"><span class="cval" data-cval></span><span class="delta" data-cdelta></span></div>
   <div class="chart" data-chart></div><div class="axis" data-axis></div></section>`;
 
 function personHtml(p, ms) {
@@ -91,18 +99,19 @@ function recentHtml(s) {
 
 // ---------- Порядок блоков: цели и бюджеты, ближайшее, остальное ----------
 const pick = (...ids) => ids.map((id) => widgets.find((w) => w.id === id)).filter(Boolean);
-const PLAN = pick('goals', 'savings', 'budgets'), SOON = pick('upcoming');
-const REST = widgets.filter((w) => !PLAN.includes(w) && !SOON.includes(w));
+const BUDGET = pick('budgets'), PLAN = pick('goals', 'savings'), SOON = pick('upcoming');
+const REST = widgets.filter((w) => !BUDGET.includes(w) && !PLAN.includes(w) && !SOON.includes(w));
 const draw = (list, s, a, off = []) => list.filter((w) => !off.includes(w.id)).map((w) => w.render(s, a)).join('');
 
 // ---------- График «Динамика» ----------
 function drawChart(root, s, a, st, animate) {
   const box = $('[data-chart]', root), val = $('[data-cval]', root), dl = $('[data-cdelta]', root), axis = $('[data-axis]', root);
   const full = balanceSeries(s.txs, { days: period, end: a.today() }), last = full[full.length - 1];
-  val._v = last.value;
-  val.textContent = fm(last.value);
+  val.textContent = '';
   box.classList.toggle('still', !animate);
-  if (full.every((p) => p.value === 0)) {
+  const empty = full.every((p) => p.value === 0);
+  $('[data-change-label]', root).hidden = empty;
+  if (empty) {
     st.pts = [];
     box.tabIndex = -1;
     ['role', 'aria-label', 'aria-valuemin', 'aria-valuemax', 'aria-valuenow', 'aria-valuetext'].forEach((n) => box.removeAttribute(n));
@@ -113,9 +122,10 @@ function drawChart(root, s, a, st, animate) {
   // график начинается за день до первой операции (но не короче недели), чтобы ширина не уходила на пустые дни
   const first0 = full.findIndex((p) => p.value !== 0), view = full.slice(Math.max(0, Math.min(first0 - 1, full.length - MIN_POINTS)));
   const { pct, amount } = rangeDelta(view);
-  dl.hidden = false;
+  val.textContent = (amount > 0 ? '+' : '') + fm(amount);
+  dl.hidden = pct == null;
   dl.className = `delta ${amount > 0 ? 'up' : amount < 0 ? 'down' : ''}`;
-  dl.textContent = !amount ? '0 %' : `${amount > 0 ? '▲' : '▼'} ${pct == null ? fm(Math.abs(amount)) : `${Math.abs(pct).toFixed(1).replace('.', ',')} %`}`;
+  dl.textContent = pct == null ? '' : `${pct > 0 ? '+' : ''}${pct.toFixed(1).replace('.', ',')} %`;
   const W = Math.round(box.clientWidth) || 320;
   const plot = period === 90 ? view.filter((_, i) => (view.length - 1 - i) % SPIKE_STEP === 0) : view;
   const pts = st.pts = chartPoints(plot, { w: W, h: CHART_H, top: 44 });
@@ -146,11 +156,10 @@ function place(box, p) {
 
 /** Движение пальцем, мышью или стрелками по графику: маркер, сумма и дата. */
 function bindScrub(root, st) {
-  const box = $('[data-chart]', root), val = $('[data-cval]', root);
+  const box = $('[data-chart]', root);
   let down = false, idx = -1;   // -1: маркер ещё не двигали, стрелки стартуют с последней точки
   const showAt = (p) => {
     place(box, p);
-    val.textContent = fm(p.value);
     const tip = $('.ctip', box), half = tip.offsetWidth / 2;
     tip.innerHTML = `${esc(fm(p.value))}<small>${esc(shortDate(p.date))}</small>`;
     tip.style.left = `${Math.max(half, Math.min(box.clientWidth - half, p.x))}px`;
@@ -166,7 +175,6 @@ function bindScrub(root, st) {
     place(box, st.pts[st.pts.length - 1]);
     box.setAttribute('aria-valuenow', st.pts.length - 1);
     box.removeAttribute('aria-valuetext');
-    val.textContent = fm(val._v);
   };
   const scrub = (e) => {
     if (!st.pts.length) return;
@@ -225,14 +233,18 @@ function bindChart(root, s, a, fresh) {
 
 // ---------- Герой, люди ----------
 function bindHero(root, s, a) {
-  const hero = $('[data-hero]', root);
-  $('[data-eye]', root).onclick = (e) => {
-    const hide = hero.classList.toggle('hide');
-    setHidden(hide);
-    e.currentTarget.setAttribute('aria-pressed', hide);
+  const toggle = () => {
+    setHidden(!isHidden());
+    a.render();
+    $('[data-eye]', root)?.focus({ preventScroll: true });
   };
+  $('[data-eye]', root).onclick = toggle;
+  const reveal = $('[data-reveal]', root);
+  if (reveal) reveal.onclick = toggle;
   $$('[data-act]', root).forEach((b) => (b.onclick = () => {
-    if (b.dataset.act === 'transfer') { startWith({ type: 'transfer' }, s); a.go('add', { keepDraft: true }); } else a.go('add');
+    const type = b.dataset.act;
+    startWith(type === 'income' ? { type, category: INCOME_CATEGORIES[0] } : { type }, s);
+    a.go('add', { keepDraft: true });
   }));
   const st = $('[data-settle]', root);
   if (st) st.onclick = () => {
@@ -249,14 +261,21 @@ export default {
     const bm = backupMarks(), ago = daysSince(bm.last);
     const off = hiddenBlocks(s.settings, s.viewer);   // блоки, которые человек скрыл в настройках
     const backup = backupDue({ txCount: all.length, ...bm, synced: syncOn() }) ? `<div class="tip btip"><span class="tile">${ic('download')}</span><div><b>Сохраните резервную копию</b><br><span class="muted">Все данные лежат только на этом телефоне. ${ago == null ? 'Копий ещё не было.' : `Последняя копия: ${ago} ${plural(ago, 'день', 'дня', 'дней')} назад.`}</span><div class="btip-act"><button class="linkbtn" data-backup>Сохранить копию</button><button class="linkbtn later" data-backup-later>Позже</button></div></div></div>` : '';
-    const first = !all.length ? `<div class="tip"><span class="tile">${ic('bulb')}</span><div><b>Начните с дохода</b><br><span class="muted">Нажмите «+», выберите «Доход» и запишите зарплату. Потом пополните общий баланс переводом.</span></div></div>` : '';
+    const hidden = isHidden();
+    // В скрытом режиме денежные данные не попадают в DOM, включая доступные подписи графика.
+    const details = hidden ? '' : `${actionsHtml(all, d, a.today())}
+      ${draw(BUDGET, s, a, off)}${draw(SOON, s, a, off)}
+      ${off.includes('recent') ? '' : recentHtml(s)}${draw(PLAN, s, a, off)}
+      ${all.length && !off.includes('chart') ? chartHtml() : ''}
+      ${all.length && !off.includes('people') ? peopleHtml(s, a) : ''}${draw(REST, s, a, off)}`;
     return `<div class="home stack"><div class="top"><div class="hello"><div class="muted">Привет,</div><b>${esc(nameOf(s.viewer))}</b></div><div class="topr">${bell(s.viewer)}<button class="av ${s.viewer}" data-switch aria-label="Сменить пользователя">${esc(init(s.viewer))}</button></div></div>
-    ${first}${backup}${heroHtml(all, d)}${debtHtml(all, d, a.today())}${off.includes('chart') ? '' : chartHtml()}${off.includes('people') ? '' : peopleHtml(s, a)}${draw(PLAN, s, a, off)}${draw(SOON, s, a, off)}${off.includes('recent') ? '' : recentHtml(s)}${draw(REST, s, a, off)}
+    ${heroHtml(all, hidden)}${backup}${details}
     <button type="button" class="homecfg" data-homecfg>Настроить главную${off.length ? ` · скрыто: ${off.length}` : ''}</button></div>`;
   },
   bind(root, s, a) {
     const fresh = root.dataset.fresh === '1';   // анимации — только при первом показе экрана, не при перерисовках
     delete root.dataset.fresh;
+    resizeWatch?.disconnect();
     bindHero(root, s, a);
     if ($('[data-chart]', root)) bindChart(root, s, a, fresh);
     $('[data-homecfg]', root).onclick = () => { openSettingsTab('view'); a.go('settings'); };
@@ -267,7 +286,7 @@ export default {
     const all = $('[data-feed]', root);
     if (all) all.onclick = () => a.go('feed');
     const off = hiddenBlocks(s.settings, s.viewer);
-    widgets.forEach((w) => !off.includes(w.id) && w.bind && w.bind(root, s, a));
+    if (!isHidden()) widgets.forEach((w) => !off.includes(w.id) && w.bind && w.bind(root, s, a));
     if (fresh) stagger(root, '.home>*');
   },
 };

@@ -44,6 +44,8 @@ export function txView(t, viewer) {
 // ---------- Фильтр ленты (на уровне модуля — сохраняется при переключении вкладок) ----------
 const blank = () => ({ q: '', type: 'all', who: 'all', scope: 'all', method: 'all', cat: null, allTime: false });
 let filter = blank();
+const PAGE_SIZE = 60;
+let page = 0, pageKey = '';
 let fopen = false; // раскрыта ли панель фильтров
 /** Частично обновить фильтр: setFilter({ cat: 'Продукты', type: 'expense' }). Применяется при следующем показе ленты. */
 export const setFilter = (obj = {}) => { filter = { ...filter, ...obj }; };
@@ -70,7 +72,9 @@ export function matches(t, f, viewer) {
     const rub = String(t.amount / 100);
     const digits = q.replace(/[\s ]/g, '').replace(',', '.');
     const byAmount = /^\d+(\.\d*)?$/.test(digits) && (rub.includes(digits) || (t.amount / 100).toFixed(2).includes(digits));
-    const text = secret ? '' : norm(`${txView(t, viewer).title} ${t.category || ''} ${t.note || ''}`);
+    // Для обычных записей заголовок совпадает с категорией. Поиск не строит HTML всех строк.
+    const title = !secret && (t.type === 'transfer' || t.type === 'saving') ? txView(t, viewer).title : t.category;
+    const text = secret ? '' : norm(`${title || ''} ${t.note || ''}`);
     if (!byAmount && !text.includes(q)) return false;
   }
   return true;
@@ -85,23 +89,43 @@ const plural = (n, a, b, c) => { const m = n % 100, d = n % 10; return m > 10 &&
 const sorted = (list) => list.sort((x, y) => y.date.localeCompare(x.date) || (y.createdAt || 0) - (x.createdAt || 0));
 
 function listHtml(s, list) {
+  const start = page * PAGE_SIZE;
+  const rows = list.slice(start, start + PAGE_SIZE);
+  // Граница страницы может пройти посреди дня. Сумма всегда за весь день.
+  const totals = new Map();
+  for (const t of list) {
+    const delta = t.type === 'income' ? t.amount : t.type === 'expense' ? -t.amount : 0;
+    totals.set(t.date, (totals.get(t.date) || 0) + delta);
+  }
   const groups = [];
-  for (const t of list) { const g = groups[groups.length - 1]; if (g && g.date === t.date) g.items.push(t); else groups.push({ date: t.date, items: [t] }); }
+  for (const t of rows) { const g = groups[groups.length - 1]; if (g && g.date === t.date) g.items.push(t); else groups.push({ date: t.date, items: [t] }); }
   const year = String(new Date().getFullYear());
   let html = '';
   for (const g of groups) {
-    const dayNet = g.items.reduce((acc, t) => acc + (t.type === 'income' ? t.amount : t.type === 'expense' ? -t.amount : 0), 0);
+    const dayNet = totals.get(g.date);
+    const split = list[start - 1]?.date === g.date || list[start + rows.length]?.date === g.date;
     const label = filter.allTime && g.date.slice(0, 4) !== year ? `${dayLabel(g.date)} ${g.date.slice(0, 4)}` : dayLabel(g.date);
-    html += `<div class="day"><span>${label}</span><span>${dayNet ? (dayNet > 0 ? '+' : '') + fm(dayNet) : ''}</span></div><div class="list">`;
+    html += `<div class="day"><span>${label}</span><span>${split && dayNet ? 'за день ' : ''}${dayNet ? (dayNet > 0 ? '+' : '') + fm(dayNet) : ''}</span></div><div class="list">`;
     for (const t of g.items) { const v = txView(t, s.viewer); html += `<button class="tx" data-id="${t.id}">${v.icon}<div class="mid"><b>${esc(v.title)}</b><div class="sub">${v.sub}${txBadge(s, t)}</div></div><span class="amt ${v.cls}">${v.amt}</span></button>`; }
     html += '</div>';
+  }
+  if (list.length > PAGE_SIZE) {
+    const end = start + rows.length;
+    html += `<div class="row" role="group" aria-label="Страницы ленты">
+      <button class="fchip" data-page="-1" ${page ? '' : 'disabled'}>Назад</button>
+      <span role="status">${start + 1}–${end} из ${list.length}</span>
+      <button class="fchip" data-page="1" ${end === list.length ? 'disabled' : ''}>Далее</button>
+    </div>`;
   }
   return html;
 }
 
 function resultHtml(s, a) {
-  const base = filter.allTime ? [...s.txs] : inMonth(s.txs, a.month);
+  const key = JSON.stringify([filter, a.month, s.viewer]);
+  if (pageKey !== key) { pageKey = key; page = 0; }
+  const base = filter.allTime ? s.txs : inMonth(s.txs, a.month);
   const list = sorted(base.filter((t) => matches(t, filter, s.viewer)));
+  page = Math.max(0, Math.min(page, Math.ceil(list.length / PAGE_SIZE) - 1));
   const active = isActive(filter);
   if (!list.length) {
     return active
@@ -134,13 +158,20 @@ export default {
   },
   bind(root, s, a) {
     const res = $('#fres', root);
-    const wire = () => {
-      $$('[data-id]', res).forEach((r) => (r.onclick = () => a.openTx(r.dataset.id)));
-      $$('[data-fr]', res).forEach((b) => (b.onclick = () => { resetFilter(); a.render(); }));
+    res.onclick = (event) => {
+      const button = event.target.closest('button');
+      if (!button) return;
+      if (button.hasAttribute('data-id')) return a.openTx(button.dataset.id);
+      if (button.hasAttribute('data-fr')) { resetFilter(); a.render(); return; }
+      if (button.hasAttribute('data-page')) {
+        page += Number(button.dataset.page);
+        res.innerHTML = resultHtml(s, a);
+        window.scrollTo(0, 0);
+        $('[data-id]', res)?.focus({ preventScroll: true });
+      }
     };
-    wire();
     const q = $('#fq', root);
-    q.addEventListener('input', () => { filter.q = q.value; res.innerHTML = resultHtml(s, a); wire(); });
+    q.addEventListener('input', () => { filter.q = q.value; res.innerHTML = resultHtml(s, a); });
     $$('[data-f]', root).forEach((b) => (b.onclick = () => { filter[b.dataset.f] = b.dataset.v; a.render(); }));
     $$('[data-fx]', root).forEach((b) => (b.onclick = () => {
       const k = b.dataset.fx;

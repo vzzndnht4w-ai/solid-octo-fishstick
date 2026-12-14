@@ -19,7 +19,7 @@ function editLimit(cat, s, a) {
     <div class="chips" style="margin-top:12px">${sugg.map(([v, l]) => `<button type="button" class="chip" data-set="${v}">${l}</button>`).join('')}</div>
     <div class="error" id="b-err" hidden></div>
     <button class="primary" id="b-save">Сохранить</button>
-    ${cur ? '<button class="ghost danger" id="b-del" style="margin-top:10px;text-align:center">Убрать лимит</button>' : ''}`);
+    ${cur ? '<button class="ghost danger" id="b-del" style="margin-top:10px;text-align:center">Убрать лимит</button>' : ''}`, { label: 'Лимит на месяц · ' + cat });
   const inp = $('#b-amount', sh.el);
   setTimeout(() => inp.focus(), 60);
   $$('[data-set]', sh.el).forEach((b) => (b.onclick = () => { inp.value = kopToInput(+b.dataset.set); }));

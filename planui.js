@@ -15,13 +15,37 @@ registerIcons({
 });
 
 /** Открыть шторку (общий контейнер #sheet из index.html). Возвращает { el, close }. */
-export function openSheet(inner, { onClose } = {}) {
+export function openSheet(inner, { onClose, label = 'Параметры' } = {}) {
   const sheet = $('#sheet');
+  const opener = document.activeElement;
   sheet.hidden = false;
-  sheet.innerHTML = `<div class="sheet tall" role="dialog" aria-modal="true"><div class="grab"></div>${inner}</div>`;
-  const close = () => { sheet.hidden = true; sheet.innerHTML = ''; sheet.onclick = null; onClose && onClose(); };
-  sheet.onclick = (e) => { if (e.target === sheet) close(); };
-  return { el: $('.sheet', sheet), close };
+  sheet.innerHTML = `<dialog class="plan-dialog" aria-label="${esc(label)}"><div class="sheet tall">
+    <div data-body><div class="grab"></div>${inner}</div>
+    <button class="ghost cancel-sheet" type="button">Закрыть</button></div></dialog>`;
+  const dialog = $('dialog', sheet);
+  const close = () => {
+    if (!dialog.isConnected) return;
+    dialog.close();
+    sheet.hidden = true;
+    sheet.replaceChildren();
+    if (opener?.isConnected) opener.focus({ preventScroll: true });
+    onClose?.();
+  };
+  dialog.oncancel = (e) => { e.preventDefault(); close(); };
+  dialog.onclick = (e) => { if (e.target === dialog) close(); };
+  $('.cancel-sheet', dialog).onclick = close;
+  dialog.onkeydown = (e) => {
+    if (e.key !== 'Tab') return;
+    const stops = [...dialog.querySelectorAll('button,input,textarea,select,a[href],[tabindex]')]
+      .filter(el => !el.disabled && el.tabIndex >= 0 && el.getClientRects().length);
+    const first = stops[0], last = stops.at(-1);
+    if ((e.shiftKey && e.target === first) || (!e.shiftKey && e.target === last)) {
+      e.preventDefault();
+      (e.shiftKey ? last : first).focus();
+    }
+  };
+  dialog.showModal();
+  return { el: $('[data-body]', dialog), close };
 }
 
 /** Группа чипов. items: [[value, html]]; рендерится как .chips, клики вешает bindChips. */

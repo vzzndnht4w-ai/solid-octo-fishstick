@@ -49,15 +49,16 @@ function renderSetup(s) {
   const invite = sync.peekPendingInvite() || (ui.invite ? parseInvite(ui.invite) : null);
   const have = s.txs.length;
   const joinBlock = invite ? `<div class="card sync-join"><b>Приглашение распознано</b><p class="muted sm" style="margin:4px 0 12px">На этом телефоне ${have ? `есть ${have} операций.` : 'пока нет операций.'} Что сделать с ними?</p>
-      <div class="opts"><button class="opt ${ui.mode === 'replace' ? 'on' : ''}" data-mode="replace" aria-pressed="${ui.mode === 'replace'}"><b>Взять данные пары</b><small>${have ? 'Ваши операции на этом телефоне удалятся.' : 'Подходит для нового телефона.'}</small></button>
+      <div class="opts"><button class="opt ${ui.mode === 'replace' ? 'on' : ''}" data-mode="replace" aria-pressed="${ui.mode === 'replace'}"><b>Взять данные пары</b><small>${have ? 'Локальные записи, цели, накопления и настройки пары заменятся.' : 'Заменить местные данные, включая цели и накопления.'}</small></button>
       <button class="opt ${ui.mode === 'merge' ? 'on' : ''}" data-mode="merge" aria-pressed="${ui.mode === 'merge'}"><b>Объединить</b><small>Ваши операции добавятся к общим.</small></button></div>
-      <button class="primary" id="sy-join" ${ui.busy ? 'disabled' : ''}>${ui.busy ? 'Подключаем…' : 'Присоединиться'}</button></div>` : '';
+      <button class="primary" id="sy-join" ${ui.busy ? 'disabled' : ''}>${ui.busy ? 'Подключаем…' : 'Присоединиться'}</button>
+      <button class="ghost" id="sy-cancel" ${ui.busy ? 'disabled' : ''}>Отменить приглашение</button></div>` : '';
   return `${subHeader('Синхронизация')}<div class="stack">
     <div class="card"><div class="row" style="justify-content:flex-start;gap:12px"><span class="tile" style="--h:var(--dinara)">${ic('cloud')}</span><div><b>Общие данные на двух телефонах</b><div class="muted sm">Операции, цели и бюджеты появляются у вас обоих. Всё шифруется на телефоне.</div></div></div></div>
     ${ui.err ? `<div class="error" role="alert">${esc(ui.err)}</div>` : ''}
     ${joinBlock}
     <h2>Первый телефон: создать пару</h2>
-    <div class="card"><p class="muted sm" style="margin:0 0 10px">Нужен бесплатный проект на supabase.com. Пошаговая инструкция с картинками есть в вашем чате с Claude. Таблицу создаёт этот SQL:</p>
+    <div class="card"><p class="muted sm" style="margin:0 0 10px">Нужен бесплатный проект на supabase.com. Таблицу создаёт этот SQL:</p>
       <button class="ghost" id="sy-sql">${ic('copy')} Скопировать SQL</button>
       <label class="l" for="sy-url">Адрес проекта (Project URL)</label><input id="sy-url" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="https://abcd.supabase.co" value="${esc(ui.url)}">
       <label class="l" for="sy-key">Ключ anon public</label><input id="sy-key" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="eyJhbGciOi…" value="${esc(ui.key)}">
@@ -95,10 +96,13 @@ export default {
     $('#sy-paste', root).onclick = () => { read(); if (!parseInvite(ui.invite)) { ui.err = 'Не получилось прочитать ссылку. Скопируйте её целиком'; } else ui.err = ''; a.render(); };
     $$('[data-mode]', root).forEach((b) => (b.onclick = () => { read(); ui.mode = b.dataset.mode; a.render(); }));
     const j = $('#sy-join', root);
+    if (j) $('#sy-cancel', root).onclick = () => { sync.takePendingInvite(); ui.invite = ''; ui.err = ''; a.render(); };
     if (j) j.onclick = () => run(async () => {
-      const inv = sync.takePendingInvite() || parseInvite(ui.invite); if (!inv) throw new Error('Ссылка не распознана');
+      const inv = sync.peekPendingInvite() || parseInvite(ui.invite); if (!inv) throw new Error('Ссылка не распознана');
       const bad = await sync.check(inv); if (bad) throw new Error(bad);
-      await sync.connect(inv, ui.mode); ui.invite = ''; a.toast('Подключено');
+      await sync.connect(inv, ui.mode);
+      if (!store.get().settings.onboarded) store.mutate(st => { st.settings.onboarded = true; });
+      ui.invite = ''; a.toast('Подключено');
     });
   },
 };

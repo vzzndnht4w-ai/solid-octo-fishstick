@@ -1,15 +1,52 @@
-const CACHE = 'we-money-v6';
-// Оболочка и сканер кладутся в кэш сразу; остальные модули — при первом запуске.
-const ASSETS = ['./', 'index.html', 'style.css', 'app.js', 'lib/vendor/jsQR.min.js'];
+const CACHE = 'we-money-v7';
+// Все локальные ресурсы нужны уже при первом запуске без сети. Список проверяет test/cache.test.mjs.
+const ASSETS = [
+  './', 'index.html', 'manifest.webmanifest',
+  'app.js', 'core.js', 'css/add.css',
+  'css/home-refresh.css', 'css/inbox.css', 'css/insights.css',
+  'css/notify.css', 'css/plan.css', 'css/play.css',
+  'css/polish.css', 'css/refine.css', 'css/savings.css',
+  'css/scan.css', 'css/settings.css', 'css/together.css',
+  'css/tools.css', 'icons.js', 'icons/apple-touch-icon.png',
+  'icons/icon-192.png', 'icons/icon-512.png', 'ledger.js',
+  'lib/analytics.js', 'lib/appearance.js', 'lib/backup.js',
+  'lib/badges.js', 'lib/confetti.js', 'lib/exporter.js',
+  'lib/home-blocks.js', 'lib/inbox-ui.js', 'lib/inbox.js',
+  'lib/motion.js', 'lib/pin.js', 'lib/plan.js',
+  'lib/play-icons.js', 'lib/play.js', 'lib/profile-icons.js',
+  'lib/push-core.js', 'lib/push-sql.js', 'lib/push.js',
+  'lib/receipt.js', 'lib/recurring.js', 'lib/savings-icons.js',
+  'lib/savings.js', 'lib/series.js', 'lib/sync-core.js',
+  'lib/sync-sql.js', 'lib/sync.js', 'lib/together-ui.js',
+  'lib/together.js', 'lib/tools-ui.js', 'lib/tools.js',
+  'lib/ui.js', 'lib/vendor/jsQR.min.js', 'planui.js',
+  'screens/add.js', 'screens/budgets.js', 'screens/calendar.js',
+  'screens/challenges.js', 'screens/data.js', 'screens/date.js',
+  'screens/feed.js', 'screens/goals.js', 'screens/home.js',
+  'screens/inbox.js', 'screens/lock.js', 'screens/more.js',
+  'screens/notifications.js', 'screens/onboarding.js', 'screens/profile.js',
+  'screens/recurring.js', 'screens/savings.js', 'screens/scan.js',
+  'screens/settings.js', 'screens/stats.js', 'screens/sync.js',
+  'screens/templates.js', 'screens/wrapped.js', 'store.js',
+  'style.css', 'widgets/budgets.js', 'widgets/fairness.js',
+  'widgets/goals.js', 'widgets/index.js', 'widgets/insights.js',
+  'widgets/quick.js', 'widgets/savings.js', 'widgets/streaks.js',
+  'widgets/upcoming.js',
+];
 const FONT_HOSTS = ['fonts.googleapis.com', 'fonts.gstatic.com'];
 self.addEventListener('install', (e) => {
-  // по одному: недоступный файл не должен срывать установку
-  e.waitUntil(caches.open(CACHE).then((c) => Promise.all(ASSETS.map((u) => c.add(u).catch(() => {})))));
-  self.skipWaiting();
+  e.waitUntil((async () => {
+    const cache = await caches.open(CACHE);
+    await cache.addAll(ASSETS.map((path) => new Request(path, { cache: 'reload' })));
+    await self.skipWaiting();
+  })());
 });
 self.addEventListener('activate', (e) => {
-  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))));
-  self.clients.claim();
+  e.waitUntil((async () => {
+    const names = await caches.keys();
+    await Promise.all(names.filter((k) => /^we-money-v[0-9]+$/.test(k) && k !== CACHE).map((k) => caches.delete(k)));
+    await self.clients.claim();
+  })());
 });
 
 const stamp = (r) => (r ? r.headers.get('etag') || r.headers.get('last-modified') || '' : '');
@@ -34,7 +71,7 @@ self.addEventListener('fetch', (e) => {
   if (!own && !FONT_HOSTS.includes(url.hostname)) return;   // чужие запросы (Supabase) не трогаем
   e.respondWith((async () => {
     // страница с параметрами (?go=…, ?add=…) — та же оболочка
-    const cached = await caches.match(req, { ignoreSearch: req.mode === 'navigate' });
+    const cached = await (await caches.open(CACHE)).match(req, { ignoreSearch: req.mode === 'navigate' });
     const fresh = refresh(req, cached, own).catch(() => null);
     if (cached) { e.waitUntil(fresh); return cached; }
     return (await fresh) || Response.error();
