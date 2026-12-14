@@ -1,9 +1,9 @@
 // Накопления: наличные, карты, счета, вклады, инвестиции. Отдельный учёт — не влияет на баланс и долги.
 import '../lib/savings-icons.js';
-import { parseMoney, validate, balances, balancesByMethod } from '../ledger.js';
+import { parseMoney, validate, balances } from '../ledger.js';
 import { ic, esc, nameOf, av, money as fm, subHeader, MONTHS_GEN, $, $$ } from '../core.js';
 import { openSheet, chips, bindChips, amountField, kopToInput } from '../planui.js';
-import { KINDS, KIND_ORDER, kindOf, isMasked, totalFor, byOwner, groupItems, yearlyYield, daysLeft, parseRate, applyOp, withPoint, chartSeries, balanceOf, linkedTxs, savedFromWallets, checkMove } from '../lib/savings.js';
+import { KINDS, KIND_ORDER, kindOf, isMasked, totalFor, byOwner, groupItems, yearlyYield, daysLeft, parseRate, applyOp, withPoint, chartSeries, balanceOf, linkedTxs, savedFromWallets, checkMove, availableForSaving, removalError, accountRemovalError } from '../lib/savings.js';
 
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8));
 const MODE_KEY = 'we-savings-mode';
@@ -75,18 +75,11 @@ function summaryHtml(items, s) {
 function overallHtml(items, s) {
   const w = balances(s.txs), wallets = w.max + w.dinara + w.joint, sav = totalFor(items, s.viewer, s.txs);
   return `<section class="card svall" aria-label="Всего у вас"><div class="muted sm">Всего у вас</div>
-    <dl class="svrows"><div><dt>На кошельках<small>Максим, Динара и общий баланс (он уже здесь)</small></dt><dd>${fm(wallets)}</dd></div>
+    <dl class="svrows"><div><dt>На кошельках<small>Личные кошельки и общий баланс</small></dt><dd>${fm(wallets)}</dd></div>
     <div><dt>В накоплениях</dt><dd>${fm(sav)}</dd></div><div class="tot"><dt>Всего</dt><dd>${fm(wallets + sav)}</dd></div></dl></section>`;
 }
 
 // ---------- шторки ----------
-const sheetKeys = (sh) => {
-  const onKey = (e) => {
-    if ($('#sheet').hidden || !sh.el.isConnected) { document.removeEventListener('keydown', onKey); return; }
-    if (e.key === 'Escape') { document.removeEventListener('keydown', onKey); sh.close(); }
-  };
-  document.addEventListener('keydown', onKey);
-};
 const head = (title, sub = '') => `<div class="row sheethead"><div><h1 style="font-size:22px;margin:0">${esc(title)}</h1>${sub}</div><button type="button" class="iconbtn" data-x aria-label="Закрыть">${ic('x')}</button></div>`;
 
 function edit(it0, a, kind0) {
@@ -95,7 +88,6 @@ function edit(it0, a, kind0) {
   const f = { kind, name: it0?.name ?? kindOf(kind).label, nameTouched: !isNew, owner: it0?.owner || s.viewer || 'max', amount: kopToInput(it0 ? balanceOf(it0, s.txs) : 0), rate: it0?.rate != null ? String(it0.rate).replace('.', ',') : '', until: it0?.until || '', note: it0?.note || '', hidden: !!it0?.hidden };
   let err = '', confirm = false;
   const sh = openSheet('');
-  sheetKeys(sh);
   const draw = () => {
     const dep = f.kind === 'deposit';
     sh.el.innerHTML = `<div class="grab"></div>${head(isNew ? 'Новый счёт' : 'Изменить счёт')}
@@ -141,9 +133,16 @@ function edit(it0, a, kind0) {
       a.store.mutate((st) => { st.savings = isNew ? [...st.savings, item] : st.savings.map((x) => (x.id === item.id ? item : x)); });
       a.toast(isNew ? 'Счёт добавлен' : 'Сохранено');
     };
-    const d = $('#sv-del', sh.el); if (d) d.onclick = () => { read(); confirm = true; draw(); };
+    const d = $('#sv-del', sh.el); if (d) d.onclick = () => { read(); err = accountRemovalError(a.store.get(), it0.id); confirm = !err; draw(); };
     const k = $('#sv-keep', sh.el); if (k) k.onclick = () => { read(); confirm = false; draw(); };
-    const d2 = $('#sv-del2', sh.el); if (d2) d2.onclick = () => { sh.close(); a.store.mutate((st) => { st.savings = st.savings.filter((x) => x.id !== it0.id); }); a.toast('Счёт удалён'); };
+    const d2 = $('#sv-del2', sh.el);
+    if (d2) d2.onclick = () => {
+      const problem = accountRemovalError(a.store.get(), it0.id);
+      if (problem) { err = problem; confirm = false; draw(); return; }
+      sh.close();
+      a.store.mutate((st) => { st.savings = st.savings.filter((x) => x.id !== it0.id); });
+      a.toast('Счёт удалён');
+    };
     setTimeout(() => (isNew && !f.nameTouched ? $('#sv-amount', sh.el) : $('#sv-name', sh.el))?.focus(), 60);
   };
   draw();
@@ -161,7 +160,6 @@ function operate(id, op, a) {
   const cfg = OPS[op], s = a.store.get();
   let err = '';
   const sh = openSheet('');
-  sheetKeys(sh);
   const draw = (val = op === 'set' ? kopToInput(balanceOf(it, s.txs)) : '') => {
     sh.el.innerHTML = `<div class="grab"></div>${head(cfg.title, `<div class="muted sm">${esc(it.name)} · сейчас ${fm(balanceOf(it, s.txs))}</div>`)}
       <label class="l" for="sv-op">${esc(cfg.hint)}</label>${amountField('sv-op', val, s.settings.currency)}
@@ -188,10 +186,9 @@ function move(id, dir, a) {
   const f = { wallet: a.store.get().viewer || 'max', method: 'card' };
   let err = '';
   const sh = openSheet('');
-  sheetKeys(sh);
   const draw = (val = '') => {
     const s = a.store.get(), it = s.savings.find((x) => x.id === id) || it0;
-    const bal = balanceOf(it, s.txs), free = balancesByMethod(s.txs)[f.wallet][f.method];
+    const bal = balanceOf(it, s.txs), free = availableForSaving(s.txs, f.wallet, f.method);
     sh.el.innerHTML = `<div class="grab"></div>${head(dir > 0 ? 'Отложить с кошелька' : 'Вернуть на кошелёк', `<div class="muted sm">${esc(it.name)} · сейчас ${fm(bal)}</div>`)}
       <label class="l" for="sv-mv">Сумма</label>${amountField('sv-mv', val, s.settings.currency)}
       <label class="l">${dir > 0 ? 'С какого кошелька' : 'На какой кошелёк'}</label>${chips('wallet', ['max', 'dinara', 'joint'].map((w) => [w, `${w === 'joint' ? `<span class="av joint sm">${ic('users')}</span>` : av(w, 'sm')}${esc(walletName(w))}`]), f.wallet, (v) => v)}
@@ -203,14 +200,22 @@ function move(id, dir, a) {
     bindChips(sh.el, (n, v) => { f[n] = v; err = ''; draw(inp.value); });
     $('#sv-go', sh.el).onclick = () => {
       const v = parseMoney(inp.value);
-      const e = checkMove(v, dir, dir > 0 ? free : bal);
+      const current = a.store.get();
+      const account = current.savings.find((x) => x.id === id);
+      if (!account) { sh.close(); a.toast('Счёт уже удалён'); return; }
+      const limit = dir > 0 ? availableForSaving(current.txs, f.wallet, f.method) : balanceOf(account, current.txs);
+      const e = checkMove(v, dir, limit);
       if (e) { err = e; draw(inp.value); setTimeout(() => $('#sv-mv', sh.el)?.focus(), 30); return; }
-      const tx = { id: uid(), type: 'saving', savingId: id, wallet: f.wallet, method: f.method, person: s.viewer || 'max', amount: dir * v, date: a.today(), note: '', hidden: false };
+      const tx = { id: uid(), createdAt: Math.max(Date.now(), (account.baseAt || 0) + 1), type: 'saving', savingId: id, wallet: f.wallet, method: f.method, person: s.viewer || 'max', amount: dir * v, date: a.today(), note: '', hidden: false };
       const errs = validate(tx);
       if (errs.length) { err = errs[0]; draw(inp.value); return; }
       sh.close();
       a.store.add(tx);
-      a.toast(`${dir > 0 ? 'Отложено' : 'Возвращено'} ${fm(v)}`, { label: 'Отменить', fn: () => a.store.remove(tx.id) });
+      a.toast(`${dir > 0 ? 'Отложено' : 'Возвращено'} ${fm(v)}`, { label: 'Отменить', fn: () => {
+        const problem = removalError(a.store.get(), tx.id);
+        if (problem) { a.toast(problem); return; }
+        a.store.remove(tx.id);
+      } });
     };
     inp.onkeydown = (e) => { if (e.key === 'Enter') $('#sv-go', sh.el).click(); };
     setTimeout(() => inp.focus(), 60);
@@ -229,7 +234,6 @@ function detail(id, a) {
   const it = a.store.get().savings.find((x) => x.id === id); if (!it) return;
   const s = a.store.get(), today = a.today();
   const sh = openSheet('');
-  sheetKeys(sh);
   const hist = (it.history || []).slice(-3).reverse().map((h) => `<div class="row sm"><span class="muted">${esc(shortDate(h.at))}</span><b>${fm(h.amount)}</b></div>`).join('');
   sh.el.innerHTML = `<div class="grab"></div>${head(it.name, `<div class="muted sm">${esc(kindOf(it.kind).label)} · ${esc(ownerName(it.owner))}</div>`)}
     <div class="svdetail-amt">${fm(balanceOf(it, s.txs))}</div>${depositLine(it, today, s.txs)}${it.note ? `<div class="preview">${esc(it.note)}</div>` : ''}

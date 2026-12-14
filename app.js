@@ -1,3 +1,4 @@
+import { removalError } from './lib/savings.js';
 // Роутер и оболочка приложения. Каждый экран — модуль в screens/: { render(s, a) → html, bind(root, s, a) }.
 import { PEOPLE, WALLETS, applyProfiles } from './ledger.js';
 import { store } from './store.js';
@@ -117,7 +118,7 @@ let toastTimer;
 function toast(msg, action) {
   toastEl.innerHTML = `<span>${esc(msg)}</span>${action ? `<button>${esc(action.label)}</button>` : ''}`;
   toastEl.hidden = false;
-  if (action) $('button', toastEl).onclick = () => { action.fn(); toastEl.hidden = true; };
+  if (action) $('button', toastEl).onclick = () => { toastEl.hidden = true; action.fn(); };
   clearTimeout(toastTimer); toastTimer = setTimeout(() => (toastEl.hidden = true), action ? 5000 : 2200);
 }
 
@@ -149,9 +150,13 @@ function openSheet(id) {
   $$('[data-sheet]', sheet).forEach((b) => (b.onclick = () => {
     const act = b.dataset.sheet;
     if (act === 'edit') { close(); api.editTx(t); }
-    else if (act === 'del') { confirmDel = true; openSheet(id); }
-    else if (act === 'cancel') { confirmDel = false; openSheet(id); }
-    else if (act === 'del2') { close(); store.remove(id); toast('Операция удалена', { label: 'Отменить', fn: () => store.restore(t) }); }
+    else if (act === 'del') { close(); confirmDel = true; openSheet(id); }
+    else if (act === 'cancel') { close(); openSheet(id); }
+    else if (act === 'del2') {
+      close();
+      const reason = removalError(store.get(), id);
+      if (reason) return toast(reason);
+      store.remove(id); toast('Операция удалена', { label: 'Отменить', fn: () => store.restore(t) }); }
   }));
 }
 
@@ -170,30 +175,27 @@ function renderWho() {
 function renderNav() {
   const tab = TAB_OF[route] || route;
   if (!$('.dock', nav)) {   // меню строится один раз, дальше только переезжает индикатор
-    const b = (t, i, l) => `<button data-tab="${t}" aria-label="${l}">${ic(i)}</button>`;
-    nav.innerHTML = `<div class="dock"><i class="glow"></i>${b('home', 'home', 'Главная')}${b('feed', 'list', 'Лента')}<button class="plus" data-tab="add" aria-label="Добавить операцию">${ic('plus')}</button>${b('stats', 'chart', 'Итоги')}${b('more', 'more', 'Ещё')}</div>`;
+    const b = (t, i, l) => `<button data-tab="${t}" aria-label="${l}">${ic(i)}<span>${l}</span></button>`;
+    nav.innerHTML = `<div class="dock">${b('home', 'home', 'Главная')}${b('feed', 'list', 'Лента')}<button class="plus" data-tab="add" aria-label="Добавить операцию">${ic('plus')}</button>${b('stats', 'chart', 'Итоги')}${b('more', 'more', 'Ещё')}</div>`;
     $$('[data-tab]', nav).forEach((el) => (el.onclick = () => { history = []; api.go(el.dataset.tab); }));
   }
-  const glow = $('.glow', nav);
   $$('[data-tab]', nav).forEach((el) => {
     const on = el.dataset.tab === tab;
     el.classList.toggle('on', on);
     if (on) el.setAttribute('aria-current', 'page'); else el.removeAttribute('aria-current');
   });
-  placeGlow();
-  glow.classList.toggle('shown', tab !== 'add');
-  requestAnimationFrame(() => glow.classList.add('ready'));   // первый показ — без анимации
 }
-/** Ставит светящийся индикатор под активную кнопку; вызывается при смене раздела и изменении размера окна. */
-function placeGlow() {
-  const on = $('.dock button.on', nav), glow = $('.glow', nav);
-  if (on && glow && on.dataset.tab !== 'add') glow.style.transform = `translate(${on.offsetLeft - 7}px,0)`;
-}
-window.addEventListener('resize', placeGlow);
 
 function render() {
   const s = store.get();
   const fk = document.activeElement?.dataset?.fk;   // чтобы фокус не терялся при перерисовке
+  nav.hidden = route === 'add' || !s.settings.onboarded || !s.viewer || locked;
+  if (!s.settings.onboarded && route === 'sync' && sync.peekPendingInvite() && !locked) {
+    view.innerHTML = syncScreen.render(s, api);
+    syncScreen.bind(view, s, api);
+    $('[data-back]', view).onclick = () => { sync.takePendingInvite(); route = 'home'; render(); };
+    return;
+  }
   if (!s.settings.onboarded) {
     nav.innerHTML = ''; view.innerHTML = onboarding.render(s, api); onboarding.bind(view, s, api);
     return restoreFocus(fk);
@@ -206,6 +208,9 @@ function render() {
   view.innerHTML = screen.render(s, api);
   if (!view.querySelector('h1')) view.insertAdjacentHTML('afterbegin', `<h1 class="sr-only">${({ home: 'Главная', feed: 'Лента операций', stats: 'Итоги' })[route] || 'Мы'}</h1>`);
   if (shownRoute !== route) {   // анимация появления — только при переходе на другой экран, не при перерисовке
+    const title = view.querySelector('h1');
+    title.tabIndex = -1;
+    title.focus({ preventScroll: true });
     view.classList.remove('enter'); void view.offsetWidth; view.classList.add('enter');
     view.dataset.fresh = '1';   // экран однократно читает этот флаг, чтобы запустить счётчики и график
     clearTimeout(enterTimer); enterTimer = setTimeout(() => view.classList.remove('enter'), 900);
@@ -261,7 +266,7 @@ sync.init();
 push.init();
 push.onNotificationGo((r) => { if (SCREENS[r] && !locked && store.get().viewer) api.go(r); });
 sync.subscribe(() => { if (route === 'sync' && sync.isConnected()) render(); });
-if (sync.peekPendingInvite() && store.get().viewer) { route = 'sync'; render(); }
+if (sync.peekPendingInvite()) { route = 'sync'; render(); }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) runRec(); });
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').catch(() => {});

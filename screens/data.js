@@ -11,7 +11,7 @@ registerIcons({
 });
 
 // Состояние экрана (на время работы приложения).
-const ui = { scope: 'all', out: null, restoreText: '', pending: null, err: '', del: 0 };
+const ui = { scope: 'all', out: null, confirmBackup: false, restoreText: '', pending: null, err: '', del: 0 };
 
 const dateRu = (d) => `${+d.slice(8, 10)} ${MONTHS_GEN[+d.slice(5, 7) - 1]} ${d.slice(0, 4)}`;
 const plural = (n, a, b, c) => { const m = n % 100, d = n % 10; return m > 10 && m < 15 ? c : d === 1 ? a : d > 1 && d < 5 ? b : c; };
@@ -25,18 +25,18 @@ async function copyText(text) {
   try { return document.execCommand('copy'); } catch { return false; }
 }
 
-/** Отдать файл через системное меню «Поделиться». true — получилось (или пользователь закрыл меню). */
+/** Отдать файл через системное меню «Поделиться». Отмену отличаем от отсутствия поддержки. */
 async function shareFile(name, mime, text, title) {
   try {
     const file = new File([text], name, { type: mime });
-    if (!navigator.canShare || !navigator.canShare({ files: [file] })) return false;
+    if (!navigator.canShare || !navigator.canShare({ files: [file] })) return 'unsupported';
     await navigator.share({ files: [file], title });
-    return true;
-  } catch (e) { return e && e.name === 'AbortError'; }
+    return 'shared';
+  } catch (e) { return e?.name === 'AbortError' ? 'cancelled' : 'unsupported'; }
 }
 
 export default {
-  leave() { ui.del = 0; ui.pending = null; ui.out = null; ui.err = ''; },
+  leave() { ui.confirmBackup = false; ui.del = 0; ui.pending = null; ui.out = null; ui.err = ''; },
   render(s, a) {
     const sm = dataSummary(s.txs);
     const monthCount = s.txs.filter((t) => t.date.startsWith(a.month)).length;
@@ -72,9 +72,12 @@ export default {
       <div class="card"><b>Экспорт в таблицу (CSV)</b><p class="muted sm">Открывается в Excel и Numbers. Скрытые траты партнёра в файл попадают без деталей.</p>
         <div class="seg" role="group">${seg('all', `Все операции`)}${seg('month', esc(monthLabel(a.month)))}</div>
         <button class="primary sm-btn" data-d="csv" ${(ui.scope === 'month' ? monthCount : sm.count) ? '' : 'disabled'}>${ic('download')} Экспортировать${ui.scope === 'month' ? ` (${monthCount})` : ` (${sm.count})`}</button></div>
-      <div class="card"><b>Резервная копия</b><p class="muted sm">Всё содержимое приложения одним файлом: операции, цели, бюджеты, настройки.</p>
+      <div class="card"><b>Резервная копия</b><p class="muted sm">Все операции, накопления, цели, бюджеты и настройки в одном файле. PIN-коды в копию не входят.</p>
         <div class="dbtns"><button class="primary sm-btn" data-d="backup">${ic('download')} Сохранить</button><button class="ghost" data-d="backupText" style="width:auto">${ic('copy')} Как текст</button></div></div>
       ${out}
+      ${ui.confirmBackup ? `<div class="card"><b>Копия сохранена?</b>
+        <p class="muted sm">Подтвердите, когда сохраните файл или текст вне приложения. Это обновит дату напоминания.</p>
+        <div class="dbtns"><button class="primary sm-btn" data-d="confirmBackup">Да, сохранена</button><button class="ghost" style="width:auto" data-d="closeOut">Отмена</button></div></div>` : ''}
       <div class="card"><b>Восстановить из копии</b><p class="muted sm">Выберите файл или вставьте текст копии. Перед заменой данных мы покажем, что именно изменится.</p>${restore}</div>
       <div class="card"><b>Опасная зона</b>${danger}</div></div>`;
   },
@@ -90,28 +93,34 @@ export default {
     const actions = {
       async csv() {
         const ym = ui.scope === 'month' ? a.month : null, text = toCsv(s.txs, { viewer, ym, names });
-        if (await shareFile(csvFilename(a.today(), ym), 'text/csv', text, 'Операции — «Мы»')) return;
+        ui.confirmBackup = false;
+        if (await shareFile(csvFilename(a.today(), ym), 'text/csv', text, 'Операции — «Мы»') !== 'unsupported') { redo(); return; }
         showText('CSV', text, 'Скопируйте и вставьте в таблицу или заметку');
       },
       async backup() {
-        const text = JSON.stringify(a.store.get(), null, 1);
-        markBackup();
-        if (await shareFile(backupFilename(a.today()), 'application/json', text, 'Резервная копия — «Мы»')) return;
-        showText('Резервная копия', text, 'Сохраните этот текст в надёжном месте');
+        const text = a.store.exportJson();
+        ui.confirmBackup = false; ui.out = null;
+        const result = await shareFile(backupFilename(a.today()), 'application/json', text, 'Резервная копия — «Мы»');
+        ui.confirmBackup = result !== 'cancelled';
+        if (result === 'unsupported') showText('Резервная копия', text, 'Сохраните этот текст в надёжном месте');
+        else redo();
       },
-      backupText() { markBackup(); showText('Резервная копия', JSON.stringify(a.store.get(), null, 1), 'Сохраните этот текст в надёжном месте'); },
+      backupText() { ui.confirmBackup = true; showText('Резервная копия', a.store.exportJson(), 'Сохраните этот текст в надёжном месте'); },
+      confirmBackup() {
+        if (!ui.confirmBackup) return;
+        markBackup(); ui.confirmBackup = false; ui.out = null; redo();
+        a.toast('Сохранение копии подтверждено');
+      },
       async copy() { a.toast((await copyText(ui.out.text)) ? 'Скопировано' : 'Не удалось скопировать — выделите текст вручную'); },
-      closeOut() { ui.out = null; redo(); },
+      closeOut() { ui.confirmBackup = false; ui.out = null; redo(); },
       restoreText() {
         try { ui.pending = { data: parseBackup(ui.restoreText), raw: ui.restoreText }; ui.pending.sum = dataSummary(ui.pending.data.txs); ui.err = ''; } catch (e) { ui.err = e.message; }
         redo();
       },
       restoreCancel() { ui.pending = null; redo(); },
       restoreGo() {
-        const keep = a.store.get().viewer;
         try { a.store.importJson(ui.pending.raw); } catch { ui.err = 'Не удалось восстановить данные.'; ui.pending = null; redo(); return; }
-        if (!a.store.get().viewer && keep) a.store.setViewer(keep);
-        ui.pending = null; ui.restoreText = ''; ui.err = '';
+        ui.pending = null; ui.restoreText = ''; ui.err = ''; ui.out = null; ui.confirmBackup = false; redo();
         a.toast('Данные восстановлены из копии');
       },
       del1() { ui.del = 1; redo(); },

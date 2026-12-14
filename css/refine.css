@@ -1,0 +1,31 @@
+/* Навигация с подписями. На форме нижнее действие только одно. */
+#tabs[hidden]{display:none}
+#tabs .dock{width:min(100%,440px);padding:6px;border-radius:22px;background:var(--surface);box-shadow:0 0 0 1px var(--line),0 4px 16px color-mix(in srgb,var(--ink) 8%,transparent)}
+#tabs .dock button{flex:1;min-width:0;width:auto;gap:3px;align-content:center;border-radius:16px}
+#tabs .dock button span{font-size:11px;font-weight:600;line-height:1.2}
+#tabs .dock button.on{background:var(--surface2);color:color-mix(in srgb,var(--brand) 75%,var(--ink))}
+#tabs .dock .plus{flex:0 0 46px;height:46px;color:var(--on-accent);background:var(--accent);box-shadow:none}
+main:has(.addv){padding-bottom:0}
+.addv .top{gap:8px}
+.addv h1{flex:1;font-size:clamp(18px,5.6vw,24px)}
+.addv .savebar{bottom:0;padding:12px 0 calc(12px + env(safe-area-inset-bottom))}
+.addv input,.addv button{scroll-margin-bottom:96px}
+.addv #f-error{text-align:center;margin:0 0 12px}
+.addv input[aria-invalid=true]{color:var(--neg)}
+.bud .row{flex-wrap:wrap;row-gap:4px}
+.bud .row>b,.bud .setlim,.bud .bnum{white-space:normal;overflow-wrap:anywhere}
+.tag.max{color:color-mix(in srgb,var(--max) 75%,var(--ink))}
+#sheet:has(dialog){background:transparent}
+dialog.plan-dialog{padding:0;border:0;background:transparent;color:var(--ink);margin:auto auto 0;width:min(100%,520px);max-width:100%;max-height:100dvh}
+dialog.plan-dialog::backdrop{background:color-mix(in srgb,var(--ink) 44%,transparent)}
+.plan-dialog .sheet{width:100%}
+.plan-dialog .cancel-sheet{width:100%;margin-top:8px;text-align:center}
+body:has(dialog[open]){overflow:hidden}
+.addv .choose-category{margin:16px 0;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-md)}
+.choose-category summary{display:flex;align-items:center;gap:8px;cursor:pointer;padding:14px;list-style:none}
+.choose-category summary::-webkit-details-marker{display:none}
+.choose-category summary span{color:var(--muted)}
+.choose-category summary b{margin-left:auto;text-align:right;overflow-wrap:anywhere}
+.choose-category[open] summary svg{transform:rotate(90deg)}
+.choose-category .cats{padding:0 6px 8px}
+.home .wbud p{margin:0}

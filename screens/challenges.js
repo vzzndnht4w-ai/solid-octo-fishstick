@@ -1,3 +1,4 @@
+import { removalError } from '../lib/savings.js';
 // Челленджи вдвоём и достижения. Данные — store.challenges (синхронизируются сами); логика — lib/play.js.
 import { parseMoney, validate, EXPENSE_CATEGORIES } from '../ledger.js';
 import { ic, esc, av, nameOf, money as fm, subHeader, $, $$ } from '../core.js';
@@ -197,8 +198,13 @@ export default {
       const w = +b.dataset.week, e = (ch.log || []).find((x) => x.week === w);
       if (e) {
         if (e.person !== s.viewer) { a.toast(`Эту неделю отметил${s.profiles[e.person]?.female ? 'а' : ''} ${nameOf(e.person)}`); return; }
-        a.store.mutate((st) => { const c = st.challenges.find((x) => x.id === ch.id); c.log = (c.log || []).filter((x) => x.week !== w); });
-        if (e.txId) a.store.remove(e.txId);
+        const reason = e.txId && removalError(a.store.get(), e.txId);
+        if (reason) return a.toast(reason);
+        a.store.mutate((st) => {
+          const c = st.challenges.find((x) => x.id === ch.id);
+          c.log = (c.log || []).filter((x) => x.week !== w);
+          if (e.txId) st.txs = st.txs.filter(t => t.id !== e.txId);
+        });
         a.toast(`Неделя ${w} снята`);
         return;
       }

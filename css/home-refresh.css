@@ -1,0 +1,58 @@
+/* Главная. Цвета берём из темы, без декоративной подсветки. */
+.home .top{margin-bottom:4px;gap:12px}
+.home .hello{min-width:0;overflow-wrap:anywhere}
+.home .bell,.home .hero,.home .panel{box-shadow:none}
+.home .hero{
+  border-radius:var(--r-md);
+  padding:20px;
+  background:color-mix(in srgb,var(--brand) 68%,black);
+}
+.home .hl>span{opacity:1}
+.home .eye{flex:none}
+.home .bal{
+  margin:8px 0 16px;
+  font-size:clamp(30px,9vw,38px);
+  white-space:normal;
+  overflow-wrap:anywhere;
+}
+.home .bal.compact{font-size:clamp(22px,6.6vw,32px)}
+.home .breakdown{
+  display:flex;
+  flex-wrap:wrap;
+  gap:12px;
+  padding-top:12px;
+  border-top:1px solid color-mix(in srgb,var(--on-hero) 28%,transparent);
+}
+.home .breakdown>div{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
+.home .breakdown span{display:block;font-size:var(--t-sm);margin-bottom:2px}
+.home .breakdown b{font-weight:600}
+.home .reveal{color:inherit;background:none;border:1px solid currentColor;border-radius:var(--r-sm);padding:8px 16px;min-height:44px}
+.home .home-actions{margin:-8px 0;padding-inline:4px;flex-wrap:wrap}
+.home .home-actions .linkbtn,.first-money .linkbtn{min-height:44px;font-size:var(--t-sm)}
+.home .debtline{margin:4px}
+.home .first-money{margin-top:12px}
+.home .first-money b{font-size:var(--t-lg)}
+.home .first-money p{margin:6px 0 16px;color:var(--muted)}
+.home .first-money .linkbtn{display:block;margin:4px auto}
+.home .sec .whead,.home .ph,.home .wb .row{flex-wrap:wrap}
+.home .wb .row{gap:4px}
+.home .wb .row b{white-space:normal;overflow-wrap:anywhere}
+.home .panel{margin-top:8px;border-radius:var(--r-md)}
+.home .ph{margin-bottom:8px}
+.home .pseg button{white-space:nowrap}
+.home .cval,.home .tx .amt{white-space:normal;overflow-wrap:anywhere}
+.home .tx .amt{max-width:48%}
+.home .tag.max{color:color-mix(in srgb,var(--max) 75%,var(--ink))}
+@media(max-width:380px){
+  .home .hero{padding:16px}
+  .home .ph{flex-direction:column;align-items:stretch}
+  .home .pseg button{flex:1}
+}
+.home .pm{grid-template-columns:minmax(0,1fr)}
+.home .pm div{flex-wrap:wrap;row-gap:2px}
+.home .pm dd,.home .pp .nm,.home .pv{max-width:100%;white-space:normal;overflow-wrap:anywhere}
+@media(max-width:420px){
+  .home .pm div{flex-direction:column}
+  .home .pp{padding-inline:8px}
+  .home .pv{font-size:var(--t-lg)}
+}

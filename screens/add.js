@@ -71,9 +71,13 @@ export default {
     if (!draft) draft = newDraft(s);
     const dr = draft;
     const cats = (kind, base) => [...base, ...(s.categories[kind] || [])];
-    let h = `<div class="addv"><div class="top"><h1>${dr.editId ? 'Изменить' : 'Новая операция'}</h1>${dr.editId ? `<button class="av joint" data-cancel aria-label="Отмена">${ic('x')}</button>` : `<button class="ib scanbtn" data-scan aria-label="Сканировать QR чека">${ic('qr')}</button>`}</div>
+    const category = list => `<details class="choose-category">
+      <summary><span>Категория</span><b>${esc(dr.category)}</b>${ic('right')}</summary>
+      ${catGrid(list, dr.category)}</details>`;
+    let h = `<div class="addv"><div class="top">${dr.editId ? '' : `<button class="back" data-exit aria-label="Назад">${ic('left')}</button>`}<h1>${dr.editId ? 'Изменить' : 'Новая операция'}</h1>${dr.editId ? `<button class="av joint" data-cancel aria-label="Отмена">${ic('x')}</button>` : `<button class="ib scanbtn" data-scan aria-label="Сканировать QR чека">${ic('qr')}</button>`}</div>
     ${slideSeg('type', [['expense', 'Расход'], ['income', 'Доход'], ['transfer', 'Перевод']], dr.type)}
-    <div class="amount"><input id="f-amount" inputmode="decimal" placeholder="0" value="${esc(dr.amount)}" aria-label="Сумма"><span>${esc(s.settings.currency)}</span></div>`;
+    <div class="amount"><input id="f-amount" inputmode="decimal" placeholder="0" value="${esc(dr.amount)}" aria-label="Сумма" ${error && !parseMoney(dr.amount) ? 'aria-invalid="true" aria-describedby="f-error"' : ''}><span>${esc(s.settings.currency)}</span></div>`;
+    if (error) h += `<div id="f-error" role="alert" tabindex="-1" class="error">${esc(error)}</div>`;
     const note = `<label class="l" for="f-note">Заметка</label><input id="f-note" placeholder="Необязательно" value="${esc(dr.note)}">`;
     const date = `<label class="l" for="f-date">Дата</label><input type="date" id="f-date" value="${dr.date}">`;
     if (dr.type === 'transfer') {
@@ -86,33 +90,36 @@ export default {
       h += `<label class="l">Кто</label>${personChips('person', dr.person)}`;
       let more = '';
       if (dr.type === 'expense') {
-        h += `<label class="l">Категория</label>${catGrid(cats('expense', EXPENSE_CATEGORIES), dr.category)}
+        h += `${category(cats('expense', EXPENSE_CATEGORIES))}
         <label class="l">Чья это трата</label>${slideSeg('scope', [['personal', `${ic('user')} Личная`], ['shared', `${ic('users')} Общая`]], dr.scope, 'compact')}
         <p class="muted scopehint">${dr.scope === 'personal' ? `Только ${esc(nameOf(dr.person))}. Общий баланс и долги не меняются.` : 'Делим на двоих в нужной пропорции.'}</p>`;
-        more += `<label class="l">Чем заплатили</label>${methodChips('method', dr.method)}`;
+        h += `<label class="l">Чем заплатили</label>${methodChips('method', dr.method)}`;
         if (dr.scope === 'personal') more += `<div class="preview">Спишется из «${esc(WALLETS[dr.person])}». Общий баланс не затрагивается.</div>`;
-        else more += `<label class="l">Откуда деньги</label>${walletChips('paidFrom', dr.paidFrom)}
+        else h += `<label class="l">Откуда деньги</label>${walletChips('paidFrom', dr.paidFrom)}
           <label class="l" id="f-sharelabel" for="f-share"></label><input type="range" id="f-share" min="0" max="100" step="5" value="${dr.shareMax}" aria-label="Доля первого человека">
           <div class="chips" style="margin-top:10px"><button type="button" class="chip" data-share="50">50/50</button><button type="button" class="chip" data-share="60">60/40</button><button type="button" class="chip" data-share="70">70/30</button><button type="button" class="chip" data-share="income">По доходам</button></div>
           <div class="preview" id="f-preview"></div>`;
       } else {
-        h += `<label class="l">Категория</label>${catGrid(cats('income', INCOME_CATEGORIES), dr.category)}`;
-        more += `<label class="l">Куда пришли деньги</label>${walletChips('wallet', dr.wallet)}<label class="l">Способ</label>${methodChips('method', dr.method)}`;
+        h += `${category(cats('income', INCOME_CATEGORIES))}`;
+        h += `<label class="l">Куда пришли деньги</label>${walletChips('wallet', dr.wallet)}<label class="l">Способ</label>${methodChips('method', dr.method)}`;
       }
       more += `${date}<label class="switch"><span>Скрыть детали от партнёра<br><span class="muted sm">Будет видна только сумма</span></span><input type="checkbox" id="f-hidden" ${dr.hidden ? 'checked' : ''}></label>`;
       if (dr.hidden) more += revealBlock(dr);
       more += tplBlock(dr);
       h += `${note}<details class="fmore" id="f-more" ${moreOpen ? 'open' : ''}><summary><span class="fm-t">Детали</span><span class="fm-s" id="f-dsum">${esc(detailsSummary(dr))}</span>${ic('right')}</summary><div class="fm-b">${more}</div></details>`;
     }
-    return h + `${error ? `<div class="error">${esc(error)}</div>` : ''}<div class="savebar"><button class="primary" id="f-save">${dr.editId ? 'Сохранить изменения' : 'Добавить'}</button></div></div>`;
+    return h + `<div class="savebar"><button class="primary" id="f-save">${dr.editId ? 'Сохранить изменения' : ({ expense: 'Добавить расход', income: 'Добавить доход', transfer: 'Перевести' })[dr.type]}</button></div></div>`;
   },
   bind(root, s, a) {
+    const exit = $('[data-exit]', root);
+    if (exit) exit.onclick = () => { reset(); a.back(); };
     const setChip = (name, v) => {
       readForm(); error = ''; draft[name] = v;
       if (name === 'type') draft.category = v === 'income' ? (INCOME_CATEGORIES[0]) : EXPENSE_CATEGORIES[0];
       if (name === 'person') { draft.wallet = v; draft.paidFrom = v; draft.from = v; }
       if (name === 'scope') draft.paidFrom = draft.person;
       a.render();
+      if (name === 'category') $('.choose-category summary', root)?.focus({ preventScroll: true });
     };
     $$('[data-chips]', root).forEach((box) => $$('button', box).forEach((b) => (b.onclick = () => setChip(box.dataset.chips, b.dataset.v))));
     $$('.seg.slide', root).forEach((el) => {
@@ -154,10 +161,21 @@ export default {
       tplOpen = false; error = '';
       a.toast(`Шаблон «${title}» сохранён`);
     };
-    const amt = $('#f-amount'); if (amt) amt.oninput = updatePreview;
+    const amt = $('#f-amount'); if (amt) amt.oninput = () => {
+      if (error) {
+        error = ''; $('#f-error', root)?.remove();
+        amt.removeAttribute('aria-invalid'); amt.removeAttribute('aria-describedby');
+      }
+      updatePreview();
+    };
     const mo = $('#f-more', root); if (mo) mo.ontoggle = () => { moreOpen = mo.open; };
     const dt = $('#f-date', root); if (dt) dt.onchange = updatePreview;
     if (wantFocus && amt && !draft.editId && !draft.amount) amt.focus({ preventScroll: true });
+    if (error) {
+      const field = !parseMoney(draft.amount) ? amt : $('#f-error', root);
+      field.focus({ preventScroll: true });
+      field.scrollIntoView({ block: 'center' });
+    }
     wantFocus = false;
     updatePreview();
     const cn = $('[data-cancel]', root); if (cn) cn.onclick = () => { draft = null; a.go('feed'); };

@@ -1,3 +1,4 @@
+import { parseBackup } from './lib/exporter.js';
 // Хранилище (localStorage). Схема версии 2. Синхронизация между телефонами подключится здесь же.
 import { migrateColors, DEFAULT_COLORS } from './lib/appearance.js';
 const KEY = 'we-money-v1';
@@ -56,10 +57,49 @@ const migrate = (d) => {
 
 let state = defaults();
 const listeners = new Set();
-try { state = migrate(JSON.parse(localStorage.getItem(KEY) || '{}')); } catch { state = defaults(); }
+let saved = null, saveFailed = false;
+const notify = () => listeners.forEach((f) => f());
 
-let saveFailed = false;   // запись в память телефона не удалась (переполнение, запрет): показываем предупреждение, а не молчим
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify(state)); saveFailed = false; } catch { saveFailed = true; } listeners.forEach((f) => f()); };
+// Событие storage может ещё ждать в очереди, когда вторая вкладка записывает операцию.
+function refresh() {
+  const raw = localStorage.getItem(KEY);
+  if (raw === saved || !raw) return false;
+  if (saveFailed) throw new Error('В другой вкладке изменились данные. Сохраните локальную копию.');
+  state = migrate(JSON.parse(raw));
+  saved = raw;
+  return true;
+}
+try { refresh(); } catch { saveFailed = true; }
+globalThis.addEventListener?.('storage', (e) => {
+  if (e.key !== KEY) return;
+  try { if (refresh()) notify(); } catch { saveFailed = true; notify(); }
+});
+
+function write(next) {
+  const raw = JSON.stringify(next);
+  localStorage.setItem(KEY, raw);
+  saved = raw;
+  saveFailed = false;
+}
+
+function mutate(fn) {
+  try { refresh(); } catch { saveFailed = true; }
+  fn(state);
+  try {
+    if (localStorage.getItem(KEY) === saved) write(state);
+    else saveFailed = true;
+  } catch { saveFailed = true; }
+  notify();
+}
+
+// Импорт и замена данных пары: прежнее состояние живёт до успешной записи.
+function replace(snapshot) {
+  const next = migrate(parseBackup(JSON.stringify(snapshot)));
+  if (localStorage.getItem(KEY) !== saved) throw new Error('Данные изменились в другой вкладке');
+  write(next);
+  state = next;
+  notify();
+}
 
 export const store = {
   get: () => state,
@@ -67,19 +107,16 @@ export const store = {
   /** true, если последнее изменение не удалось записать на телефон. */
   saveFailed: () => saveFailed,
   /** Любое изменение состояния: store.mutate((s) => { s.settings.theme = 'dark'; }) */
-  mutate(fn) { fn(state); save(); },
-  add(tx) { state.txs.push({ id: crypto.randomUUID(), createdAt: Date.now(), ...tx }); save(); },
-  update(id, tx) { state.txs = state.txs.map((t) => (t.id === id ? { ...t, ...tx, id } : t)); save(); },
-  remove(id) { state.txs = state.txs.filter((t) => t.id !== id); save(); },
-  restore(tx) { if (!state.txs.some((t) => t.id === tx.id)) { state.txs.push(tx); save(); } },
-  setViewer(v) { state.viewer = v; save(); },
-  /** Резервная копия: без PIN-хэшей (их можно подобрать за миллисекунды; после восстановления PIN задаётся заново). */
+  mutate, replace,
+  add(tx) { mutate(s => s.txs.push({ id: crypto.randomUUID(), createdAt: Date.now(), ...tx })); },
+  update(id, tx) { mutate(s => { s.txs = s.txs.map(t => t.id === id ? { ...t, ...tx, id } : t); }); },
+  remove(id) { mutate(s => { s.txs = s.txs.filter(t => t.id !== id); }); },
+  restore(tx) { mutate(s => { if (!s.txs.some(t => t.id === tx.id)) s.txs.push(tx); }); },
+  setViewer(v) { mutate(s => { s.viewer = v; }); },
   exportJson: () => JSON.stringify({ ...state, settings: { ...state.settings, pins: {} } }),
   importJson(text) {
     const d = JSON.parse(text);
-    if (!Array.isArray(d.txs)) throw new Error('bad');
-    state = migrate(d); save();
+    replace({ ...d, viewer: state.viewer || d.viewer, settings: { ...d.settings, pins: state.settings.pins } });
   },
-  /** Удаляет операции, цели, бюджеты и регулярные платежи; профили и настройки остаются. */
-  reset() { state = { ...defaults(), viewer: state.viewer, profiles: state.profiles, settings: state.settings }; save(); },
+  reset() { mutate(s => Object.assign(s, defaults(), { viewer: s.viewer, profiles: s.profiles, settings: s.settings })); },
 };
