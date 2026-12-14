@@ -37,3 +37,16 @@
 .addv .fmore .fm-b{padding:0 14px 14px;border-top:1px solid var(--line)}
 @media (prefers-reduced-motion:reduce){.addv .fmore summary svg{transition:none}}
 .addv .amount input:focus-visible{outline:none}   /* курсор в поле уже показывает фокус; рамка вокруг узкого поля суммы выглядела как ошибка */
+.addv .share-panel{margin:16px 0;padding:16px;border-radius:20px;background:var(--surface2)}
+.share-panel .row b{font-size:18px;font-weight:550}
+.share-panel .linkbtn{min-height:44px}
+.share-numbers{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:8px 0}
+.share-numbers>div{overflow-wrap:anywhere;color:var(--muted);font-size:14px}
+.share-numbers>div+div{text-align:right}
+.share-numbers b{display:block;color:var(--ink);font-size:clamp(16px,5vw,22px);font-weight:550}
+#f-share{height:36px;cursor:pointer;background:linear-gradient(to right,var(--accent) var(--share),color-mix(in srgb,var(--ink) 24%,transparent) var(--share)) center/100% 6px no-repeat}
+#f-preview{font-size:14px;color:var(--muted);line-height:1.45;margin:4px 0}
+.ratios summary{cursor:pointer;font-size:14px;color:var(--accent);padding:8px 0}
+.pay-options{padding:0 12px 12px}
+.pay-options .l{margin-top:4px}
+.pay-options .chips{margin-bottom:8px}

@@ -27,7 +27,7 @@ test('Первый офлайн-запуск: сохраняются все мо
   const files = ['index.html', './', 'manifest.webmanifest'];
   for (const dir of ['', 'lib', 'screens', 'css', 'widgets', 'icons']) {
     for (const entry of readdirSync(join(root, dir), { recursive: !!dir })) {
-      if (/\.(js|css|png)$/.test(entry) && entry !== 'sw.js') files.push(join(dir, entry).replaceAll('\\', '/'));
+      if (/\.(js|css|png|ttf)$/.test(entry) && entry !== 'sw.js') files.push(join(dir, entry).replaceAll('\\', '/'));
     }
   }
   const sw = worker((requests) => assert.deepEqual(Array.from(requests, r => r.path).sort(), files.sort()));

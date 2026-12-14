@@ -1,34 +1,31 @@
-/* «Мы» — тёмный графит с глубоким изумрудом. Один фирменный цвет (изумруд), у людей сдержанные оттенки, у «общего» приглушённое золото.
-   Значения токенов задаются ТОЛЬКО здесь; в других файлах цвета не дублируются. */
+/* Мы · Вишня и лён */
+@font-face{font-family:Onest;src:url("lib/vendor/onest/Onest.ttf") format("truetype");font-weight:100 900;font-display:swap}
 :root{
-  /* поверхности и текст (светлая тема) */
-  --bg:#f2f5f4;--surface:#ffffff;--surface2:#f6f8f7;--ink:#13181a;--muted:#5a6762;--line:#dde4e1;
-  /* люди и общее */
-  --max:#138050;--max2:#3dbd7d;--dinara:#675c8a;--dinara2:#9a8fc0;--joint:#a8780f;--joint2:#d4a93f;--joint-t:#7a5508;
-  /* смысловые */
-  --pos:#12794f;--neg:#c93a3a;
-  /* акцент (кнопки, активные элементы) и герой-блок: плоский цвет и один градиент */
-  --accent:#138050;--on-accent:#ffffff;--brand:#138050;
-  --on-max:#ffffff;--on-dinara:#ffffff;
-  --on-joint:#241a00;
-  --hero:linear-gradient(150deg,#1f8a5b 0%,#17734c 55%,#0f5c3d 100%);--on-hero:#eafff3;
-  --shadow:0 1px 2px rgba(10,30,22,.06),0 10px 28px rgba(10,30,22,.08);
+  --bg:#faf5eb;--surface:#fffcf6;--surface2:#efe6da;--ink:#332421;--muted:#6d5652;--line:#e1d5c7;
+  --max:#81283b;--max2:#b56879;--dinara:#70513b;--dinara2:#b48e70;
+  --joint:#805616;--joint2:#805616;--joint-t:#805616;--on-joint:#fff;
+  --pos:#416345;--neg:#aa3026;
+  --accent:#81283b;--on-accent:#fff;--brand:var(--accent);--on-max:#fff;--on-dinara:#fff;
+  --hero:#7a2c3b;--on-hero:#fff;
+  --shadow:0 2px 8px rgba(51,36,33,.06);
   --font:'Onest',-apple-system,system-ui,'SF Pro Text',sans-serif;
   /* шкала шрифтов, радиусы */
   --t-xs:12px;--t-sm:14px;--t-md:16px;--t-lg:18px;--t-xl:22px;
   --r-sm:10px;--r-md:16px;--r-lg:24px;--r-pill:99px;
 }
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
-  --bg:#0c0b10;--surface:#15141b;--surface2:#1d1b25;--ink:#f2f0f6;--muted:#9692a3;--line:#292731;
-  --max:#3dbd7d;--max2:#6fd9a0;--dinara:#d8d3e6;--dinara2:#b9b2d0;--joint:#d4a93f;--joint2:#e6c453;--joint-t:#d4a93f;
-  --pos:#4cc98a;--neg:#ef6a6a;
-  --accent:#3dbd7d;--on-accent:#06210f;--brand:#3dbd7d;--on-max:#06210f;--on-dinara:#1a1726;
+  --bg:#1e1818;--surface:#2a2221;--surface2:#392d2b;--ink:#faf1e6;--muted:#cbb6af;--line:#493a37;
+  --max:#f0a3b2;--max2:#cf8495;--dinara:#e4bd96;--dinara2:#bc9873;
+  --joint:#e9bf86;--joint2:#e9bf86;--joint-t:#e9bf86;--on-joint:#281b13;
+  --pos:#b3d3ad;--neg:#ffa393;
+  --accent:#f0a3b2;--on-accent:#31131c;--on-max:#31131c;--on-dinara:#281b13;
   --shadow:0 1px 2px rgba(0,0,0,.45),0 10px 28px rgba(0,0,0,.4);color-scheme:dark}}
 :root[data-theme="dark"]{
-  --bg:#0c0b10;--surface:#15141b;--surface2:#1d1b25;--ink:#f2f0f6;--muted:#9692a3;--line:#292731;
-  --max:#3dbd7d;--max2:#6fd9a0;--dinara:#d8d3e6;--dinara2:#b9b2d0;--joint:#d4a93f;--joint2:#e6c453;--joint-t:#d4a93f;
-  --pos:#4cc98a;--neg:#ef6a6a;
-  --accent:#3dbd7d;--on-accent:#06210f;--brand:#3dbd7d;--on-max:#06210f;--on-dinara:#1a1726;
+  --bg:#1e1818;--surface:#2a2221;--surface2:#392d2b;--ink:#faf1e6;--muted:#cbb6af;--line:#493a37;
+  --max:#f0a3b2;--max2:#cf8495;--dinara:#e4bd96;--dinara2:#bc9873;
+  --joint:#e9bf86;--joint2:#e9bf86;--joint-t:#e9bf86;--on-joint:#281b13;
+  --pos:#b3d3ad;--neg:#ffa393;
+  --accent:#f0a3b2;--on-accent:#31131c;--on-max:#31131c;--on-dinara:#281b13;
   --shadow:0 1px 2px rgba(0,0,0,.45),0 10px 28px rgba(0,0,0,.4);color-scheme:dark}
 :root[data-theme="light"]{color-scheme:light}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}

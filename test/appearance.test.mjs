@@ -12,9 +12,9 @@ test('каждый цвет профиля даёт читаемый текст 
 });
 
 test('цвета профилей по умолчанию — из нового набора и различаются', () => {
-  assert.equal(DEFAULT_COLORS.max, 'emerald');
-  assert.equal(DEFAULT_COLORS.dinara, 'mist');
-  assert.equal(Object.keys(ACCENTS).length, 6);
+  assert.equal(DEFAULT_COLORS.max, 'cherry');
+  assert.equal(DEFAULT_COLORS.dinara, 'walnut');
+  assert.equal(Object.keys(ACCENTS).length, 8);
 });
 
 test('старые имена цветов переходят в новые', () => {
@@ -22,7 +22,7 @@ test('старые имена цветов переходят в новые', ()
   for (const [old, now] of Object.entries(map)) assert.equal(normalizeColor(old), now);
   assert.equal(normalizeColor('что-то'), '');
   assert.equal(accentOf('blue'), ACCENTS.emerald);
-  assert.equal(accentOf(undefined), ACCENTS.emerald);
+  assert.equal(accentOf(undefined), ACCENTS.cherry);
 });
 
 test('migrateColors: blue/rose → emerald/mist, остальные поля профиля сохраняются', () => {
@@ -36,5 +36,5 @@ test('migrateColors: совпавшие после перехода цвета �
   assert.notEqual(same.max.color, same.dinara.color);
   assert.ok(ACCENTS[same.dinara.color]);
   const junk = migrateColors({ max: { color: 'x' }, dinara: {} });
-  assert.deepEqual([junk.max.color, junk.dinara.color], ['emerald', 'mist']);
+  assert.deepEqual([junk.max.color, junk.dinara.color], ['cherry', 'walnut']);
 });

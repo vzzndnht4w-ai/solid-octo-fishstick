@@ -1,5 +1,5 @@
 import { INCOME_CATEGORIES, balancesByMethod, debt, stats, inMonth, other, reservedInGoals } from '../ledger.js';
-import { ic, av, esc, nameOf, init, feminine, money as fm, monthLabel, dayLabel, $, $$ } from '../core.js';
+import { ic, av, esc, nameOf, feminine, money as fm, monthLabel, dayLabel, $, $$ } from '../core.js';
 import widgets from '../widgets/index.js';
 import { debtAgeDays, plural } from '../lib/tools.js';
 import { load as loadInbox, unreadCount } from '../lib/inbox.js';
@@ -43,17 +43,20 @@ const bell = (viewer) => {
   return `<button class="bell" data-inbox aria-label="Что нового${n ? `: непрочитанных ${n}` : ''}">${ic('bell')}${n ? `<span class="bn" aria-hidden="true">${n > 99 ? '99+' : n}</span>` : ''}</button>`;
 };
 
-function heroHtml(all, hidden) {
+function heroHtml(all, hidden, goals) {
   const eye = `<button class="eye" data-eye aria-pressed="${hidden}" aria-label="${hidden ? 'Показать суммы на главной' : 'Скрыть суммы на главной'}">${ic(hidden ? 'eyeoff' : 'eye')}</button>`;
   if (hidden) return `<section class="hero" data-hero><div class="hl"><span>Суммы скрыты</span>${eye}</div>
     <div class="bal" aria-hidden="true">••••••</div><button class="reveal" data-reveal>Показать данные</button></section>`;
   const { card, cash } = balancesByMethod(all).joint, total = card + cash, reserved = reservedInGoals(all);
   const detail = (label, amount) => `<div><span>${label}</span><b>${fm(amount)}</b></div>`;
   const amount = fm(total - reserved);
+  const availablePct = total > 0 ? Math.max(0, Math.min(100, 100 * (total - reserved) / total)) : 0;
+  const goalLabel = goals.length === 1 ? 'В цели «' + esc(goals[0].name) + '»' : 'В целях';
   return `<section class="hero" data-hero aria-label="Общий баланс">
     <div class="hl"><span>${reserved ? 'Свободно в общем кошельке' : 'Общий баланс'}</span>${eye}</div>
     <div class="bal${amount.length > 12 ? ' compact' : ''}" data-bal>${amount}</div>
-    ${!all.length ? '' : `<div class="breakdown">${reserved ? detail('Всего', total) + detail('В целях', reserved) : detail('На карте', card) + detail('Наличные', cash)}</div>`}</section>`;
+    ${reserved > 0 && total > 0 ? `<div class="funds" aria-hidden="true"><i style="width:${availablePct}%"></i></div>` : ''}
+    ${!all.length ? '' : `<div class="breakdown">${reserved ? detail('Всего', total) + detail(goalLabel, reserved) : detail('На карте', card) + detail('Наличные', cash)}</div>`}</section>`;
 }
 
 function actionsHtml(all, d, today) {
@@ -64,7 +67,7 @@ function actionsHtml(all, d, today) {
   const debtor = d > 0 ? 'dinara' : 'max';
   const settlement = d ? `<p class="debtline">${esc(nameOf(debtor))} → ${esc(nameOf(other(debtor)))} <b>${fm(Math.abs(d))}</b></p>${debtNote(all, d, today)}` : '';
   return `${settlement}<div class="row home-actions">
-    ${d ? '<button class="linkbtn" data-settle>Рассчитаться</button>' : '<span class="muted sm">Долгов нет</span>'}
+    ${d ? '<button class="linkbtn" data-settle>Рассчитаться</button>' : '<span class="muted sm">Между вами нет долгов</span>'}
     <button class="linkbtn" data-act="transfer">${ic('swap')} Перевести</button></div>`;
 }
 
@@ -94,7 +97,7 @@ function recentHtml(s) {
     const v = txView(t, s.viewer);
     return `<button class="tx" data-tx="${esc(t.id)}">${v.icon}<div class="mid"><b>${esc(v.title)}</b><div class="sub">${v.sub}${txBadge(s, t)}</div></div><span class="amt ${v.cls}">${v.amt}<small>${esc(dayLabel(t.date))}</small></span></button>`;
   }).join('');
-  return `<section class="sec"><div class="row whead"><b>Последние операции</b><button class="linkbtn" data-feed>Все ${ic('right')}</button></div><div class="rlist">${rows}</div></section>`;
+  return `<section class="sec"><div class="row whead"><b>Последние операции</b><button class="linkbtn" data-feed>Вся лента</button></div><div class="rlist">${rows}</div></section>`;
 }
 
 // ---------- Порядок блоков: цели и бюджеты, ближайшее, остальное ----------
@@ -268,8 +271,8 @@ export default {
       ${off.includes('recent') ? '' : recentHtml(s)}${draw(PLAN, s, a, off)}
       ${all.length && !off.includes('chart') ? chartHtml() : ''}
       ${all.length && !off.includes('people') ? peopleHtml(s, a) : ''}${draw(REST, s, a, off)}`;
-    return `<div class="home stack"><div class="top"><div class="hello"><div class="muted">Привет,</div><b>${esc(nameOf(s.viewer))}</b></div><div class="topr">${bell(s.viewer)}<button class="av ${s.viewer}" data-switch aria-label="Сменить пользователя">${esc(init(s.viewer))}</button></div></div>
-    ${heroHtml(all, hidden)}${backup}${details}
+    return `<div class="home stack"><div class="top"><h1 class="wordmark">Мы</h1><div class="topr">${bell(s.viewer)}<button class="pair-switch" data-switch aria-label="Сменить пользователя. Сейчас ${esc(nameOf(s.viewer))}">${av(s.viewer)}${av(other(s.viewer))}</button></div></div>
+    ${heroHtml(all, hidden, s.goals)}${backup}${details}
     <button type="button" class="homecfg" data-homecfg>Настроить главную${off.length ? ` · скрыто: ${off.length}` : ''}</button></div>`;
   },
   bind(root, s, a) {

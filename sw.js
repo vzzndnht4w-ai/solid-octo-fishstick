@@ -1,4 +1,4 @@
-const CACHE = 'we-money-v7';
+const CACHE = 'we-money-v8';
 // Все локальные ресурсы нужны уже при первом запуске без сети. Список проверяет test/cache.test.mjs.
 const ASSETS = [
   './', 'index.html', 'manifest.webmanifest',
@@ -19,7 +19,7 @@ const ASSETS = [
   'lib/savings.js', 'lib/series.js', 'lib/sync-core.js',
   'lib/sync-sql.js', 'lib/sync.js', 'lib/together-ui.js',
   'lib/together.js', 'lib/tools-ui.js', 'lib/tools.js',
-  'lib/ui.js', 'lib/vendor/jsQR.min.js', 'planui.js',
+  'lib/ui.js', 'lib/vendor/onest/Onest.ttf', 'lib/vendor/jsQR.min.js', 'planui.js',
   'screens/add.js', 'screens/budgets.js', 'screens/calendar.js',
   'screens/challenges.js', 'screens/data.js', 'screens/date.js',
   'screens/feed.js', 'screens/goals.js', 'screens/home.js',

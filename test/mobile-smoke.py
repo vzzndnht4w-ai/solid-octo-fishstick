@@ -35,8 +35,17 @@ def check(browser, url, width, height, theme):
     page.fill('#f-amount', '135,50')
     page.click('.choose-category summary')
     page.click('[data-v="Транспорт"]')
+    page.locator('.choose-category summary').nth(1).click()
+    page.click('[data-chips=paidFrom] [data-v=joint]')
+    page.locator('.choose-category summary').nth(1).click()
+    page.fill('#f-share', '60')
+    assert '81,30' in page.locator('#f-sharelabel').inner_text()
+    page.click('[data-share="50"]')
+    assert page.locator('#f-share').input_value() == '50'
     page.click('#f-save')
     page.wait_for_selector('#fq')
+    tx = page.evaluate("async () => (await import('./store.js')).store.get().txs.at(-1)")
+    assert tx['paidFrom'] == 'joint' and tx['amount'] == 13550 and tx['shareMax'] == 50
     page.click('[data-tab=home]')
     page.wait_for_selector('[data-eye]')
     assert page.evaluate('document.body.scrollWidth') == width

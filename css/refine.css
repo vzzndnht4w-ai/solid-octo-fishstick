@@ -7,7 +7,7 @@
 #tabs .dock .plus{flex:0 0 46px;height:46px;color:var(--on-accent);background:var(--accent);box-shadow:none}
 main:has(.addv){padding-bottom:0}
 .addv .top{gap:8px}
-.addv h1{flex:1;font-size:clamp(18px,5.6vw,24px)}
+.addv h1{flex:1;font-size:18px;text-align:center;font-weight:550}
 .addv .savebar{bottom:0;padding:12px 0 calc(12px + env(safe-area-inset-bottom))}
 .addv input,.addv button{scroll-margin-bottom:96px}
 .addv #f-error{text-align:center;margin:0 0 12px}
@@ -21,11 +21,18 @@ dialog.plan-dialog::backdrop{background:color-mix(in srgb,var(--ink) 44%,transpa
 .plan-dialog .sheet{width:100%}
 .plan-dialog .cancel-sheet{width:100%;margin-top:8px;text-align:center}
 body:has(dialog[open]){overflow:hidden}
-.addv .choose-category{margin:16px 0;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-md)}
-.choose-category summary{display:flex;align-items:center;gap:8px;cursor:pointer;padding:14px;list-style:none}
+.addv .choose-category{margin:0;background:none;border-bottom:1px solid var(--line)}
+.choose-category summary{display:flex;align-items:center;gap:8px;cursor:pointer;padding:16px 0;list-style:none}
 .choose-category summary::-webkit-details-marker{display:none}
 .choose-category summary span{color:var(--muted)}
 .choose-category summary b{margin-left:auto;text-align:right;overflow-wrap:anywhere}
 .choose-category[open] summary svg{transform:rotate(90deg)}
 .choose-category .cats{padding:0 6px 8px}
 .home .wbud p{margin:0}
+#tabs{padding:0;background:var(--bg);border-top:1px solid var(--line)}
+#tabs .dock{background:none;box-shadow:none;border-radius:0;padding:10px 12px calc(10px + env(safe-area-inset-bottom))}
+#tabs .dock button.on{background:none;color:var(--ink)}
+#tabs .dock .plus{border-radius:50%}
+.addv .top .back,.addv .top .scanbtn{box-shadow:none;border:0;background:none}
+.addv .amount input{font-weight:550}
+.lvl-ok{--rc:var(--accent)}

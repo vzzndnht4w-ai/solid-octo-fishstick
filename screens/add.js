@@ -61,9 +61,16 @@ function updatePreview() {
   if (!lab || !pv) { const d0 = $('#f-dsum'); if (d0) d0.textContent = detailsSummary(draft); return; }
   const sp = splitAmount(parseMoney(draft.amount) || 0, draft.shareMax), pf = draft.paidFrom;
   const ds = $('#f-dsum'); if (ds) ds.textContent = detailsSummary(draft);
-  lab.textContent = `Как делим: ${nameOf('max')} ${draft.shareMax}% · ${nameOf('dinara')} ${100 - draft.shareMax}%${draft.shareAuto ? ' · по доходам за 3 месяца' : ''}`;
+  $('.ratios summary').textContent = draft.shareAuto ? 'По доходам за 3 месяца' : 'Другие пропорции';
+  const share = (p, pct) => `<div><span>${esc(nameOf(p))} · ${pct}%</span><b>${fm(sp[p])}</b></div>`;
+  lab.innerHTML = share('max', draft.shareMax) + share('dinara', 100 - draft.shareMax);
   const debtor = other(pf);
-  pv.innerHTML = `${esc(nameOf('max'))}: <b>${fm(sp.max)}</b> · ${esc(nameOf('dinara'))}: <b>${fm(sp.dinara)}</b><br>` + (pf === 'joint' ? 'Платим из баланса — долгов не возникает.' : `Платил${feminine(pf)} ${esc(nameOf(pf))}: ${esc(nameOf(debtor))} ${feminine(debtor) ? 'будет должна' : 'будет должен'} свою долю. Баланс не меняется.`);
+  pv.textContent = pf === 'joint'
+    ? 'Платите из общего кошелька, поэтому новый долг не возникает.'
+    : `${nameOf(pf)} оплачивает покупку. Доля ${nameOf(debtor)} учитывается во взаиморасчётах.`;
+  $('#f-share').style.setProperty('--share', draft.shareMax + '%');
+  $('#f-share').setAttribute('aria-valuetext', nameOf('max') + ' ' + draft.shareMax + '%');
+
 }
 
 export default {
@@ -87,21 +94,29 @@ export default {
       <div class="preview">Перевод в «Общий баланс» — пополнение, а не расход. Между вашими кошельками — взаиморасчёт, он гасит долг.</div>${date}${note}`;
     } else {
       // Сверху только то, что меняется почти в каждой операции; остальное — в «Деталях» со сводкой в одну строку.
-      h += `<label class="l">Кто</label>${personChips('person', dr.person)}`;
+      const expense = dr.type === 'expense', shared = expense && dr.scope === 'shared';
+      const selector = (title, value, controls) => `<details class="choose-category">
+        <summary><span>${title}</span><b>${esc(value)}</b>${ic('right')}</summary>
+        <div class="pay-options">${controls}</div></details>`;
+      const source = expense ? (shared ? dr.paidFrom : dr.person) : dr.wallet;
+      const payment = (source === 'joint' ? 'Общий кошелёк' : nameOf(source)) + (dr.method === 'cash' ? ' · Наличные' : ' · Карта');
+      const wallets = shared ? walletChips('paidFrom', source) : expense ? '' : walletChips('wallet', source);
+      h += category(expense ? cats('expense', EXPENSE_CATEGORIES) : cats('income', INCOME_CATEGORIES));
+      h += selector(expense ? 'Оплата' : 'Зачисление', payment,
+        `<label class="l">${expense ? 'Кто платит' : 'Кто получил'}</label>${personChips('person', dr.person)}
+        ${wallets ? `<label class="l">Кошелёк</label>${wallets}` : ''}
+        <label class="l">Способ</label>${methodChips('method', dr.method)}`);
       let more = '';
-      if (dr.type === 'expense') {
-        h += `${category(cats('expense', EXPENSE_CATEGORIES))}
-        <label class="l">Чья это трата</label>${slideSeg('scope', [['personal', `${ic('user')} Личная`], ['shared', `${ic('users')} Общая`]], dr.scope, 'compact')}
-        <p class="muted scopehint">${dr.scope === 'personal' ? `Только ${esc(nameOf(dr.person))}. Общий баланс и долги не меняются.` : 'Делим на двоих в нужной пропорции.'}</p>`;
-        h += `<label class="l">Чем заплатили</label>${methodChips('method', dr.method)}`;
-        if (dr.scope === 'personal') more += `<div class="preview">Спишется из «${esc(WALLETS[dr.person])}». Общий баланс не затрагивается.</div>`;
-        else h += `<label class="l">Откуда деньги</label>${walletChips('paidFrom', dr.paidFrom)}
-          <label class="l" id="f-sharelabel" for="f-share"></label><input type="range" id="f-share" min="0" max="100" step="5" value="${dr.shareMax}" aria-label="Доля первого человека">
-          <div class="chips" style="margin-top:10px"><button type="button" class="chip" data-share="50">50/50</button><button type="button" class="chip" data-share="60">60/40</button><button type="button" class="chip" data-share="70">70/30</button><button type="button" class="chip" data-share="income">По доходам</button></div>
-          <div class="preview" id="f-preview"></div>`;
-      } else {
-        h += `${category(cats('income', INCOME_CATEGORIES))}`;
-        h += `<label class="l">Куда пришли деньги</label>${walletChips('wallet', dr.wallet)}<label class="l">Способ</label>${methodChips('method', dr.method)}`;
+      if (expense) {
+        h += selector('Покупка', shared ? 'Для двоих' : 'Личная · ' + nameOf(dr.person),
+          slideSeg('scope', [['personal', 'Личная'], ['shared', 'Для двоих']], dr.scope, 'compact'));
+        if (shared) h += `<section class="share-panel">
+          <div class="row"><b>Доли в расходе</b><button type="button" class="linkbtn" data-share="50">Поровну</button></div>
+          <div class="share-numbers" id="f-sharelabel"></div>
+          <input type="range" id="f-share" min="0" max="100" step="1" value="${dr.shareMax}" aria-label="Доля ${esc(nameOf('max'))}">
+          <div id="f-preview"></div>
+          <details class="ratios"><summary>${dr.shareAuto ? 'По доходам за 3 месяца' : 'Другие пропорции'}</summary>
+          <div class="chips"><button type="button" class="chip" data-share="60">60/40</button><button type="button" class="chip" data-share="70">70/30</button><button type="button" class="chip" data-share="income">По доходам за месяц</button></div></details></section>`;
       }
       more += `${date}<label class="switch"><span>Скрыть детали от партнёра<br><span class="muted sm">Будет видна только сумма</span></span><input type="checkbox" id="f-hidden" ${dr.hidden ? 'checked' : ''}></label>`;
       if (dr.hidden) more += revealBlock(dr);
@@ -116,10 +131,19 @@ export default {
     const setChip = (name, v) => {
       readForm(); error = ''; draft[name] = v;
       if (name === 'type') draft.category = v === 'income' ? (INCOME_CATEGORIES[0]) : EXPENSE_CATEGORIES[0];
-      if (name === 'person') { draft.wallet = v; draft.paidFrom = v; draft.from = v; }
-      if (name === 'scope') draft.paidFrom = draft.person;
+      if (name === 'person') {
+        if (draft.wallet !== 'joint') draft.wallet = v;
+        if (draft.paidFrom !== 'joint') draft.paidFrom = v;
+        draft.from = v;
+      }
+      if (name === 'scope' && v === 'personal') draft.paidFrom = draft.person;
+      const index = [...root.querySelectorAll('.choose-category')].findIndex(el => el.open && el.querySelector('[data-chips="' + name + '"]'));
       a.render();
-      if (name === 'category') $('.choose-category summary', root)?.focus({ preventScroll: true });
+      if (index >= 0) {
+        const panel = root.querySelectorAll('.choose-category')[index];
+        if (['person','paidFrom','wallet'].includes(name)) panel.open = true;
+        panel.querySelector('summary').focus({ preventScroll: true });
+      }
     };
     $$('[data-chips]', root).forEach((box) => $$('button', box).forEach((b) => (b.onclick = () => setChip(box.dataset.chips, b.dataset.v))));
     $$('.seg.slide', root).forEach((el) => {
@@ -136,6 +160,7 @@ export default {
     }));
     $$('[data-share]', root).forEach((b) => (b.onclick = () => {
       readForm();
+      draft.shareAuto = false;
       draft.shareMax = b.dataset.share === 'income' ? shareByIncome(inMonth(s.txs, draft.date.slice(0, 7))) : +b.dataset.share;
       const r = $('#f-share'); if (r) r.value = draft.shareMax;
       updatePreview();
