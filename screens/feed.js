@@ -1,3 +1,7 @@
+import { batchEdit } from '../lib/batch.js';
+import { EXPENSE_CATEGORIES, INCOME_CATEGORIES } from '../ledger.js';
+import { setSelection } from './manage.js';
+import { openSheet } from '../planui.js';
 import { inMonth, method as methodOf } from '../ledger.js';
 import { ic, esc, nameOf, feminine, tile, methodTag, money as fm, monthSwitch, dayLabel, $, $$ } from '../core.js';
 import { registerIcons } from '../icons.js';
@@ -10,6 +14,12 @@ registerIcons({ search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4' });
 /** Как показать операцию в списке и в шторке. */
 export function txView(t, viewer) {
   const secret = isSecret(t, viewer);
+  const account = id => store.get().accounts.find(x => x.id === id)?.name;
+  if (t.type === 'adjustment' || t.type === 'debtAdjustment') {
+    const title = t.type === 'adjustment' ? 'Сверка остатка' : 'Корректировка долга';
+    const sub = t.type === 'adjustment' ? (account(t.accountId) || (t.wallet === 'joint' ? 'Общий кошелёк' : nameOf(t.wallet))) : nameOf(t.person);
+    return { title, sub: esc(sub), icon: tile('Другое'), amt: (t.amount > 0 ? '+' : '') + fm(t.amount), cls:'' };
+  }
   if (t.type === 'saving') {
     const sv = (store.get().savings || []).find((x) => x.id === t.savingId), nm = sv ? sv.name : 'накопления';
     const wn = t.wallet === 'joint' ? 'общий баланс' : nameOf(t.wallet);
@@ -24,12 +34,12 @@ export function txView(t, viewer) {
       const gn = goal ? goal.name : 'цель';
       return { icon: `<span class="tile" style="--h:var(--joint)">${ic('bank')}</span>`, title: t.amount < 0 ? `Из цели «${esc(gn)}»` : `В цель «${esc(gn)}»`, sub: t.from === t.to ? (t.amount < 0 ? 'вернули в свободный баланс' : 'из общего баланса') : `с кошелька: ${esc(nameOf(t.from))}`, amt: fm(Math.abs(t.amount)), cls: '' };
     }
-    const title = same ? (mt === 'cash' ? 'Снятие наличных' : 'Внесение на карту') : settle ? 'Взаиморасчёт' : t.to === 'joint' ? 'В общий баланс' : t.from === 'joint' ? 'Из общего баланса' : 'Перевод';
+    const title = same && mf === mt ? 'Между счетами' : same ? (mt === 'cash' ? 'Снятие наличных' : 'Внесение на карту') : settle ? 'Взаиморасчёт' : t.to === 'joint' ? 'В общий баланс' : t.from === 'joint' ? 'Из общего баланса' : 'Перевод';
     const short = (w) => (w === 'joint' ? 'баланс' : nameOf(w));
-    const route = same ? short(t.from) : `${short(t.from)} → ${short(t.to)}`;
+    const route = t.fromAccountId || t.toAccountId ? (account(t.fromAccountId) || short(t.from)) + ' → ' + (account(t.toAccountId) || short(t.to)) : same ? short(t.from) : `${short(t.from)} → ${short(t.to)}`;
     return { icon: `<span class="tile" style="--h:var(--dinara)">${ic('swap')}</span>`, title, sub: `${esc(route)} · ${mf === mt ? mname(mf) : mname(mf) + ' → ' + mname(mt)}`, amt: fm(t.amount), cls: '' };
   }
-  const m = methodTag(methodOf(t));
+  const m = !secret && t.accountId ? esc(account(t.accountId)) : methodTag(methodOf(t));
   const icon = secret ? `<span class="tile" style="--h:var(--muted)">${ic('lock')}</span>` : tile(t.category);
   const title = secret ? 'Скрыто' : t.category;
   const sur = isPendingSurprise(t, viewer) ? `<span class="tag surprise">${ic('gift')}Сюрприз до ${shortDate(t.revealOn)}</span>` : '';
@@ -73,7 +83,7 @@ export function matches(t, f, viewer) {
     const digits = q.replace(/[\s ]/g, '').replace(',', '.');
     const byAmount = /^\d+(\.\d*)?$/.test(digits) && (rub.includes(digits) || (t.amount / 100).toFixed(2).includes(digits));
     // Для обычных записей заголовок совпадает с категорией. Поиск не строит HTML всех строк.
-    const title = !secret && (t.type === 'transfer' || t.type === 'saving') ? txView(t, viewer).title : t.category;
+    const title = !secret && (!['income','expense'].includes(t.type)) ? txView(t, viewer).title : t.category;
     const text = secret ? '' : norm(`${title || ''} ${t.note || ''}`);
     if (!byAmount && !text.includes(q)) return false;
   }
@@ -106,7 +116,7 @@ function listHtml(s, list) {
     const split = list[start - 1]?.date === g.date || list[start + rows.length]?.date === g.date;
     const label = filter.allTime && g.date.slice(0, 4) !== year ? `${dayLabel(g.date)} ${g.date.slice(0, 4)}` : dayLabel(g.date);
     html += `<div class="day"><span>${label}</span><span>${split && dayNet ? 'за день ' : ''}${dayNet ? (dayNet > 0 ? '+' : '') + fm(dayNet) : ''}</span></div><div class="list">`;
-    for (const t of g.items) { const v = txView(t, s.viewer); html += `<button class="tx" data-id="${t.id}">${v.icon}<div class="mid"><b>${esc(v.title)}</b><div class="sub">${v.sub}${txBadge(s, t)}</div></div><span class="amt ${v.cls}">${v.amt}</span></button>`; }
+    for (const t of g.items) { const v = txView(t, s.viewer); html += `<button class="tx" data-id="${esc(t.id)}" ${selection ? `aria-pressed="${selection.has(t.id)}"` : ''}>${v.icon}<div class="mid"><b>${esc(v.title)}</b><div class="sub">${v.sub}${txBadge(s, t)}</div></div><span class="amt ${v.cls}">${v.amt}</span></button>`; }
     html += '</div>';
   }
   if (list.length > PAGE_SIZE) {
@@ -140,13 +150,36 @@ function resultHtml(s, a) {
 }
 
 const GROUPS = {
-  type: ['Тип', () => [['all', 'Все'], ['income', 'Доходы'], ['expense', 'Расходы'], ['transfer', 'Переводы']]],
+  type: ['Тип', () => [['all', 'Все'], ['income', 'Доходы'], ['expense', 'Расходы'], ['transfer', 'Переводы'], ['saving','Накопления'], ['adjustment','Остатки'], ['debtAdjustment','Долги']]],
   who: ['Кто', () => [['all', 'Все'], ['max', nameOf('max')], ['dinara', nameOf('dinara')]]],
   scope: ['Общее / личное', () => [['all', 'Все'], ['shared', 'Общее'], ['personal', 'Личное']]],
   method: ['Способ', () => [['all', 'Все'], ['card', 'Карта'], ['cash', 'Наличные']]],
 };
 
+let selection = null;
+
+function editSelected(s,a) {
+  const ids = [...selection];
+  const items = s.txs.filter(t => selection.has(t.id));
+  const type = items[0]?.type;
+  const categories = items.every(t => t.type === type) && ['income','expense'].includes(type)
+    ? [...(type === 'expense' ? EXPENSE_CATEGORIES : INCOME_CATEGORIES), ...s.categories[type]] : [];
+  const sh = openSheet(`<h2>Изменить операции · ${ids.length}</h2><p class="sm muted">Заполненные поля заменят значения во всех выбранных записях.</p>
+    ${categories.length ? `<label class="l">Категория<select id="batch-cat"><option value="">Не менять</option>${categories.map(c=>`<option>${esc(c)}</option>`).join('')}</select></label>` : ''}
+    <label class="l">Дата<input type="date" id="batch-date"></label>
+    <label class="l">Заметка<input id="batch-note" maxlength="160" placeholder="Не менять"></label>
+    <div role="alert" class="error"></div><button class="primary" id="batch-save">Применить к выбранным</button>`, {label:'Изменить выбранные операции'});
+  $('#batch-save',sh.el).onclick = () => {
+    const patch = { category: $('#batch-cat',sh.el)?.value, date: $('#batch-date',sh.el).value, note: $('#batch-note',sh.el).value.trim() };
+    try {
+      a.store.atomic(st=>batchEdit(st,ids,patch));
+      sh.close(); selection = null; a.render(); a.toast('Изменено операций · ' + ids.length);
+    } catch(e) { $('.error',sh.el).textContent=e.message; }
+  };
+}
+
 export default {
+  leave() { selection = null; },
   render(s, a) {
     const groups = Object.entries(GROUPS).map(([k, [label, opts]]) => `<div class="fgroup"><span class="flab">${label}</span><div class="fchips" role="group" aria-label="${label}">${opts().map(([v, l]) => `<button class="fchip ${filter[k] === v ? 'on' : ''} ${k === 'who' && v !== 'all' ? v : ''}" data-f="${k}" data-v="${v}" aria-pressed="${filter[k] === v}">${esc(l)}</button>`).join('')}</div></div>`).join('');
     const nAct = ['type', 'who', 'scope', 'method'].filter((k) => filter[k] !== 'all').length;
@@ -154,13 +187,49 @@ export default {
     return `${filter.allTime ? '<div class="top"><h1>Лента</h1></div>' : monthSwitch(a.month)}
       <div class="fbar"><label class="fsearch">${ic('search')}<input type="search" id="fq" placeholder="Заметка, категория, сумма" value="${esc(filter.q)}" autocomplete="off" enterkeyhint="search" aria-label="Поиск по операциям"></label>
       <div class="fchips fextra">${extra}</div>${fopen ? `<div class="fgroups">${groups}</div>` : ''}</div>
+      <div class="batch-actions">
+        <button class="linkbtn" id="batch-toggle">${selection ? 'Отмена · ' + selection.size : 'Выбрать'}</button>
+        ${selection ? `<button class="linkbtn" id="batch-all">Страница</button>
+          <button class="linkbtn" id="batch-edit" ${selection.size ? '' : 'disabled'}>Изменить</button>
+          <button class="linkbtn neg" id="batch-delete" ${selection.size ? '' : 'disabled'}>Удалить</button>`
+          : '<button class="linkbtn" id="batch-history">История изменений</button>'}
+      </div>
       <div id="fres">${resultHtml(s, a)}</div>`;
   },
   bind(root, s, a) {
     const res = $('#fres', root);
+    $('#batch-toggle',root).onclick = ()=>{ selection = selection ? null : new Set(); a.render(); };
+    if (selection) {
+      $('#batch-all',root).onclick = ()=>{ $$('[data-id]',res).forEach(b=>selection.add(b.dataset.id)); a.render(); };
+      $('#batch-edit',root).onclick = ()=>editSelected(s,a);
+      $('#batch-delete',root).onclick = ()=>{ setSelection([...selection]); a.go('manage'); };
+    } else $('#batch-history',root).onclick = ()=>a.go('historyLog');
+    let swipe;
+    res.ontouchstart = e => {
+      const id=e.target.closest('[data-id]')?.dataset.id;
+      swipe = id && !selection && e.touches.length===1 ? {id,x:e.touches[0].clientX,y:e.touches[0].clientY} : null;
+    };
+    res.ontouchend = e => {
+      if (!swipe) return;
+      const {id,x,y}=swipe; swipe=null;
+      const dx=e.changedTouches[0].clientX-x;
+      if (Math.abs(dx)<84 || Math.abs(e.changedTouches[0].clientY-y)>36) return;
+      if (e.cancelable) e.preventDefault();
+      const t=s.txs.find(t=>t.id===id);
+      if (dx>0 && t && !isSecret(t,s.viewer) && !t.goalId && ['income','expense','transfer'].includes(t.type)) a.editTx(t);
+      else a.openTx(id,dx<0);
+    };
     res.onclick = (event) => {
       const button = event.target.closest('button');
       if (!button) return;
+      if (selection && button.hasAttribute('data-id')) {
+        const id=button.dataset.id;
+        if (selection.has(id)) selection.delete(id); else selection.add(id);
+        button.setAttribute('aria-pressed',String(selection.has(id)));
+        $('#batch-toggle',root).textContent='Отмена · '+selection.size;
+        $('#batch-edit',root).disabled=$('#batch-delete',root).disabled=!selection.size;
+        return;
+      }
       if (button.hasAttribute('data-id')) return a.openTx(button.dataset.id);
       if (button.hasAttribute('data-fr')) { resetFilter(); a.render(); return; }
       if (button.hasAttribute('data-page')) {

@@ -11,7 +11,7 @@ registerIcons({
 });
 
 // Состояние экрана (на время работы приложения).
-const ui = { scope: 'all', out: null, confirmBackup: false, restoreText: '', pending: null, err: '', del: 0 };
+const ui = { scope: 'all', out: null, confirmBackup: false, restoreText: '', pending: null, err: '' };
 
 const dateRu = (d) => `${+d.slice(8, 10)} ${MONTHS_GEN[+d.slice(5, 7) - 1]} ${d.slice(0, 4)}`;
 const plural = (n, a, b, c) => { const m = n % 100, d = n % 10; return m > 10 && m < 15 ? c : d === 1 ? a : d > 1 && d < 5 ? b : c; };
@@ -36,7 +36,7 @@ async function shareFile(name, mime, text, title) {
 }
 
 export default {
-  leave() { ui.confirmBackup = false; ui.del = 0; ui.pending = null; ui.out = null; ui.err = ''; },
+  leave() { ui.confirmBackup = false; ui.pending = null; ui.out = null; ui.err = ''; },
   render(s, a) {
     const sm = dataSummary(s.txs);
     const monthCount = s.txs.filter((t) => t.date.startsWith(a.month)).length;
@@ -60,13 +60,6 @@ export default {
         <label class="ghost filebtn">${ic('upload')} Выбрать файл<input type="file" id="rFile" accept=".json,application/json,text/plain" hidden></label></div>`;
     }
 
-    let danger;
-    if (ui.del === 0) danger = `<button class="ghost danger" data-d="del1" ${sm.count ? '' : 'disabled'}>${ic('trash')} Удалить все операции</button>`;
-    else if (ui.del === 1) danger = `<div class="dwarn"><b>Удалить все операции?</b><p class="muted sm">Будет удалено: ${countText(sm.count)}. Цели, бюджеты и профили останутся. Лучше сначала сохранить резервную копию.</p>
-      <div class="dbtns"><button class="ghost" data-d="delCancel" style="width:auto">Нет, оставить</button><button class="ghost danger" data-d="del2" style="width:auto">Да, продолжить</button></div></div>`;
-    else danger = `<div class="dwarn strong"><b>Последний шаг</b><p class="sm">Вы точно хотите навсегда удалить ${countText(sm.count)}? После этого вернуть их можно будет только в течение нескольких секунд — по кнопке «Вернуть» внизу экрана.</p>
-      <div class="dbtns"><button class="ghost" data-d="delCancel" style="width:auto">Отмена</button><button class="primary danger-btn" data-d="delGo">Удалить навсегда</button></div></div>`;
-
     return `${subHeader('Данные')}<div class="stack">
       <div class="card dsum"><div><div class="muted sm">Операций</div><b>${sm.count}</b></div><div><div class="muted sm">Период</div><b class="per">${sm.count ? `${dateRu(sm.from)} —<br>${dateRu(sm.to)}` : '—'}</b></div></div>
       <div class="card"><b>Экспорт в таблицу (CSV)</b><p class="muted sm">Открывается в Excel и Numbers. Скрытые траты партнёра в файл попадают без деталей.</p>
@@ -79,7 +72,7 @@ export default {
         <p class="muted sm">Подтвердите, когда сохраните файл или текст вне приложения. Это обновит дату напоминания.</p>
         <div class="dbtns"><button class="primary sm-btn" data-d="confirmBackup">Да, сохранена</button><button class="ghost" style="width:auto" data-d="closeOut">Отмена</button></div></div>` : ''}
       <div class="card"><b>Восстановить из копии</b><p class="muted sm">Выберите файл или вставьте текст копии. Перед заменой данных мы покажем, что именно изменится.</p>${restore}</div>
-      <div class="card"><b>Опасная зона</b>${danger}</div></div>`;
+      <div class="card"><b>Управление балансом</b><p class="sm muted">Сверить остатки, удалить операции за период или восстановить из корзины.</p><button class="ghost" data-d="manage">Открыть управление</button></div></div>`;
   },
 
   bind(root, s, a) {
@@ -123,15 +116,7 @@ export default {
         ui.pending = null; ui.restoreText = ''; ui.err = ''; ui.out = null; ui.confirmBackup = false; redo();
         a.toast('Данные восстановлены из копии');
       },
-      del1() { ui.del = 1; redo(); },
-      del2() { ui.del = 2; redo(); },
-      delCancel() { ui.del = 0; redo(); },
-      delGo() {
-        const old = [...a.store.get().txs];
-        ui.del = 0;
-        a.store.mutate((st) => { st.txs = []; });
-        a.toast('Все операции удалены', { label: 'Вернуть', fn: () => a.store.mutate((st) => { if (!st.txs.length) st.txs = old; }) });
-      },
+      manage() { a.go('manage'); },
     };
     $$('[data-d]', root).forEach((b) => (b.onclick = () => actions[b.dataset.d]?.()));
 

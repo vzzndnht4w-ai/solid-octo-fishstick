@@ -25,6 +25,8 @@ export const defaults = () => ({
       date: { on: true, dow: 0, hour: 19 }, debt: true, evening: { on: false, hour: 21 }, quiet: { from: 22, to: 8 },
     },
   },
+  accounts: [], plans: [], pairPlans: [], requests: [], changes: [],
+  trash: [], // только этот телефон
   budgets: {},                        // { 'Продукты': 3000000 } — лимит на месяц, копейки
   goals: [],                          // [{ id, name, target, emoji, createdAt, deadline? }]
   recurring: [],                      // [{ id, tpl:{...операция без id/date}, day:1..28, lastRun:'YYYY-MM'|null, active }]
@@ -40,7 +42,7 @@ export const defaults = () => ({
 const migrate = (d) => {
   const base = defaults();
   const out = { ...base, ...d, profiles: { ...base.profiles, ...(d.profiles || {}) }, settings: { ...base.settings, ...(d.settings || {}) }, categories: { ...base.categories, ...(d.categories || {}) } };
-  for (const c of ['comments', 'challenges', 'templates', 'dateNotes', 'savings']) out[c] = Array.isArray(d[c]) ? d[c] : [];
+  for (const c of ['comments', 'challenges', 'templates', 'dateNotes', 'savings', 'accounts', 'plans', 'pairPlans', 'requests', 'changes', 'trash']) out[c] = Array.isArray(d[c]) ? d[c] : [];
   // защита от повреждённой копии: коллекции должны быть нужного типа
   const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
   if (!Array.isArray(out.txs)) out.txs = [];
@@ -50,6 +52,7 @@ const migrate = (d) => {
   out.settings.pins = obj(out.settings.pins);
   out.categories = { expense: Array.isArray(out.categories.expense) ? out.categories.expense : [], income: Array.isArray(out.categories.income) ? out.categories.income : [] };
   out.profiles = migrateColors(out.profiles); // старые 'blue'/'rose' и др. → новый набор цветов
+  pruneTrash(out);
   out.v = SCHEMA;
   if (d.txs && d.txs.length && !('onboarded' in (d.settings || {}))) out.settings.onboarded = true; // у уже пользующихся пропускаем знакомство
   return out;
@@ -75,16 +78,56 @@ globalThis.addEventListener?.('storage', (e) => {
   try { if (refresh()) notify(); } catch { saveFailed = true; notify(); }
 });
 
+function pruneTrash(s) {
+  const cutoff = Date.now() - 30 * 86400000;
+  s.trash = s.trash.filter(x => Number.isFinite(x?.at) && x.at > cutoff);
+}
+
 function write(next) {
+  pruneTrash(next);
   const raw = JSON.stringify(next);
   localStorage.setItem(KEY, raw);
   saved = raw;
   saveFailed = false;
 }
 
+// В журнал пишутся только автор, время и идентификаторы. Заметки и фото не копируем.
+function logChanges(before, next) {
+  if (!next.viewer) return;
+  const old = new Map(before.map(t => [t.id, t]));
+  const groups = { add: [], edit: [], remove: [] };
+  for (const t of next.txs) {
+    const prev = old.get(t.id);
+    if (!prev) groups.add.push(t.id);
+    else if (prev !== t && JSON.stringify(prev) !== JSON.stringify(t)) groups.edit.push(t.id);
+    old.delete(t.id);
+  }
+  groups.remove = [...old.keys()];
+  for (const [action, ids] of Object.entries(groups)) {
+    if (ids.length) next.changes.push({ id: crypto.randomUUID(), at: Date.now(), author: next.viewer,
+      action, count: ids.length, ids: ids.slice(0, 100) });
+  }
+}
+
+// Все правки одного действия проверяем и записываем одним снимком до уведомления UI.
+function atomic(fn) {
+  if (refresh()) {
+    notify();
+    throw new Error('В другой вкладке изменились данные. Повторите действие.');
+  }
+  const next = structuredClone(state);
+  const result = fn(next);
+  if (result?.then) throw new Error('Ожидалось синхронное изменение');
+  logChanges(state.txs, next);
+  replace(next);
+  return result;
+}
+
 function mutate(fn) {
   try { refresh(); } catch { saveFailed = true; }
+  const before = state.txs.slice();
   fn(state);
+  logChanges(before, state);
   try {
     if (localStorage.getItem(KEY) === saved) write(state);
     else saveFailed = true;
@@ -107,11 +150,14 @@ export const store = {
   /** true, если последнее изменение не удалось записать на телефон. */
   saveFailed: () => saveFailed,
   /** Любое изменение состояния: store.mutate((s) => { s.settings.theme = 'dark'; }) */
-  mutate, replace,
+  mutate, replace, atomic,
   add(tx) { mutate(s => s.txs.push({ id: crypto.randomUUID(), createdAt: Date.now(), ...tx })); },
   update(id, tx) { mutate(s => { s.txs = s.txs.map(t => t.id === id ? { ...t, ...tx, id } : t); }); },
   remove(id) { mutate(s => { s.txs = s.txs.filter(t => t.id !== id); }); },
-  restore(tx) { mutate(s => { if (!s.txs.some(t => t.id === tx.id)) s.txs.push(tx); }); },
+  restore(tx) { atomic(s => {
+    if (!s.txs.some(t => t.id === tx.id)) s.txs.push(tx);
+    s.trash = s.trash.filter(x => !(x.kind === 'single' && x.txs?.[0]?.id === tx.id));
+  }); },
   setViewer(v) { mutate(s => { s.viewer = v; }); },
   exportJson: () => JSON.stringify({ ...state, settings: { ...state.settings, pins: {} } }),
   importJson(text) {

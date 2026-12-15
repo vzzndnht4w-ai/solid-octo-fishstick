@@ -1,0 +1,14 @@
+.pair-plans{overflow-wrap:anywhere}
+.pair-plans .seg button{font-size:var(--t-sm);min-height:44px}
+.pair-plans h2,.pair-plans p{margin:0}
+.pair-plans h2{font-size:var(--t-lg);font-weight:550}
+.pair-plans .row{flex-wrap:wrap;gap:8px;align-items:center}
+.pair-plans article{border-top:1px solid var(--line);display:grid;grid-template-columns:minmax(0,1fr);gap:8px;padding:12px 0}
+.pair-plans summary{cursor:pointer;color:var(--accent);font-weight:550;min-height:44px;padding:12px 0}
+.pair-plans label{display:grid;gap:6px;min-width:0;font-size:var(--t-sm);color:var(--muted)}
+.pair-plans label>input,.pair-plans textarea,.pair-plans select{font-size:var(--t-md);min-width:0}
+.pair-plans form{display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
+.pair-plans .primary{margin:0}
+.pair-plans progress{width:100%;accent-color:var(--accent);height:8px}
+.pair-plans .preview{white-space:pre-wrap}
+.pair-plans [data-do=approve],.pair-plans [data-vote][aria-pressed=true]{background:var(--accent);color:var(--on-accent)}

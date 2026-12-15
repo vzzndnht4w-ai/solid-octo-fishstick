@@ -1,3 +1,4 @@
+import { isSecret } from '../lib/tools.js';
 import { WALLETS, EXPENSE_CATEGORIES, INCOME_CATEGORIES, validate, parseMoney } from '../ledger.js';
 import { ic, esc, tile, nameOf, money as fm, subHeader, catOf, $, $$ } from '../core.js';
 import { openSheet, chips, personChips, bindChips, amountField, kopToInput } from '../planui.js';
@@ -22,7 +23,7 @@ function form(rec, s, a) {
     type: t.type || 'expense', amount: kopToInput(t.amount), category: t.category || EXPENSE_CATEGORIES[0], scope: t.scope || 'shared', person: p0,
     paidFrom: t.paidFrom || 'joint', method: t.method || t.fromMethod || s.settings.defaultMethod || 'card', shareMax: t.shareMax ?? s.settings.defaultShare ?? 50,
     wallet: t.wallet || p0, from: t.from || p0, to: t.to || 'joint', fromMethod: t.fromMethod || 'card', toMethod: t.toMethod || 'card',
-    note: t.note || '', hidden: !!t.hidden, day: rec?.day || +a.today().slice(8), start: a.today(),
+    subscription: !!rec?.subscription, note: t.note || '', hidden: !!t.hidden, day: rec?.day || +a.today().slice(8), start: a.today(),
   };
   if (f.day > 28) f.day = 28;
   let err = '', confirm = false;
@@ -35,7 +36,8 @@ function form(rec, s, a) {
       <label class="l">Название</label><input id="r-note" placeholder="${f.type === 'income' ? 'Например, Зарплата' : 'Например, Аренда'}" maxlength="40" value="${esc(f.note)}">`;
     if (f.type !== 'transfer') h += `<label class="l">Кто</label>${personChips('person', f.person)}`;
     if (f.type === 'expense') {
-      h += `<label class="l">Категория</label>${catGrid(cats('expense', EXPENSE_CATEGORIES), f.category)}
+      h += `<label class="switch"><span>Ежемесячная подписка</span><input id="r-sub" type="checkbox" ${f.subscription ? 'checked' : ''}></label>
+        <label class="l">Категория</label>${catGrid(cats('expense', EXPENSE_CATEGORIES), f.category)}
         <label class="l">Чья это трата</label><div class="opts" data-chips="scope">
         <button type="button" data-v="personal" class="opt ${f.scope === 'personal' ? 'on' : ''}"><b>${ic('user')} Личная</b><small>Только ${esc(nameOf(f.person))}</small></button>
         <button type="button" data-v="shared" class="opt ${f.scope === 'shared' ? 'on' : ''}"><b>${ic('users')} Общая</b><small>Делим на двоих</small></button></div>
@@ -63,6 +65,7 @@ function form(rec, s, a) {
     const g = (id) => $('#' + id, sh.el);
     const read = () => {
       if (g('r-amount')) f.amount = g('r-amount').value;
+      if (g('r-sub')) f.subscription = g('r-sub').checked;
       if (g('r-note')) f.note = g('r-note').value;
       if (g('r-day')) f.day = Math.min(28, Math.max(1, parseInt(g('r-day').value, 10) || 1));
       if (g('r-start')) f.start = g('r-start').value;
@@ -89,6 +92,7 @@ function form(rec, s, a) {
       const errs = validate(tpl);
       if (errs.length) { err = errs[0]; draw(); return; }
       const item = isNew ? { id: uid(), tpl, day: f.day, lastRun: null, active: true, createdAt: f.start || a.today() } : { ...rec, tpl, day: f.day };
+      item.subscription = f.type === 'expense' && f.subscription;
       sh.close();
       a.store.mutate((st) => { st.recurring = isNew ? [...st.recurring, item] : st.recurring.map((x) => (x.id === item.id ? item : x)); });
     };
@@ -116,15 +120,21 @@ export default {
     const out = act.filter((r) => r.tpl.type === 'expense').reduce((n, r) => n + r.tpl.amount, 0), inc = act.filter((r) => r.tpl.type === 'income').reduce((n, r) => n + r.tpl.amount, 0);
     h += `<div class="card rsum"><div><div class="muted sm">Расходы в месяц</div><b>${fm(out)}</b></div><div><div class="muted sm">Доходы в месяц</div><b class="pos">${fm(inc)}</b></div></div><div class="list" style="margin-top:16px">`;
     for (const r of [...s.recurring].sort((x, y) => x.day - y.day)) {
-      const t = r.tpl, paused = r.active === false;
+      const t = r.tpl, secret = isSecret(t, s.viewer, a.today()), paused = r.active === false;
       const who = t.type === 'transfer' ? '' : t.scope === 'shared' ? '<span class="tag joint">Общее</span>' : `<span class="tag ${t.person}">${esc(nameOf(t.person))}</span>`;
       const sign = t.type === 'income' ? '+' : t.type === 'expense' ? '−' : '';
-      h += `<button class="tx rec ${paused ? 'paused' : ''}" data-id="${esc(r.id)}">${iconOf(t)}<div class="mid"><b>${esc(titleOf(t))}</b><div class="sub">${who}<span>${ordinal(r.day)}</span>${paused ? '<span class="tag">Пауза</span>' : ''}</div></div><span class="amt ${t.type === 'income' ? 'pos' : ''}">${sign}${fm(t.amount)}</span></button>`;
+      h += `<button class="tx rec ${paused ? 'paused' : ''}" data-id="${esc(r.id)}">${secret ? ic('lock') : iconOf(t)}<div class="mid"><b>${secret ? 'Скрыто' : esc(titleOf(t))}</b><div class="sub">${who}<span>${ordinal(r.day)}</span>${r.subscription && !secret ? '<span>Подписка</span>' : ''}${paused ? '<span class="tag">Пауза</span>' : ''}</div></div><span class="amt ${t.type === 'income' ? 'pos' : ''}">${sign}${fm(t.amount)}</span></button>`;
     }
-    return h + '</div>';
+    return h + '</div><button class="ghost" data-sub-calendar>Календарь подписок и платежей</button>';
   },
   bind(root, s, a) {
     $('[data-new]', root).onclick = () => form(null, s, a);
-    $$('[data-id]', root).forEach((b) => (b.onclick = () => form(s.recurring.find((r) => r.id === b.dataset.id), s, a)));
+    const calendar = $('[data-sub-calendar]', root);
+    if (calendar) calendar.onclick = () => a.go('calendar');
+    $$('[data-id]', root).forEach(b => b.onclick = () => {
+      const rec = s.recurring.find(r => r.id === b.dataset.id);
+      if (isSecret(rec.tpl, s.viewer, a.today())) return a.toast('Только автор может изменить скрытый платёж');
+      form(rec, s, a);
+    });
   },
 };

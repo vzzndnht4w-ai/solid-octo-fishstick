@@ -38,6 +38,14 @@ export function splitAmount(amount, shareMax) {
  */
 export function validate(tx) {
   const errors = [];
+  // Сверка меняет остаток или долг, но не доходы и расходы.
+  if (tx.type === 'adjustment' || tx.type === 'debtAdjustment') {
+    if (!Number.isSafeInteger(tx.amount) || !tx.amount) errors.push('Укажите разницу в копейках');
+    if (!Object.hasOwn(PEOPLE, tx.person)) errors.push('Не указан автор');
+    if (tx.type === 'adjustment' && (!Object.hasOwn(WALLETS, tx.wallet) || !['cash','card'].includes(tx.method)))
+      errors.push('Выберите кошелёк и способ');
+    return errors;
+  }
   // Резерв под цель: перевод «общий баланс → общий баланс» с goalId. Деньги не двигаются, часть баланса помечается как отложенная
   // (отрицательная сумма возвращает резерв в свободный остаток).
   const isReserve = tx.type === 'transfer' && !!tx.goalId && tx.from === 'joint' && tx.to === 'joint';
@@ -68,7 +76,7 @@ export function validate(tx) {
   } else if (tx.type === 'transfer') {
     if (!isW(tx.from) || !isW(tx.to)) errors.push('Не указаны кошельки');
     else if (!isM(method(tx, 'from')) || !isM(method(tx, 'to'))) errors.push('Не указан способ: карта или наличные');
-    else if (tx.from === tx.to && method(tx, 'from') === method(tx, 'to') && !isReserve) errors.push('Выберите разные кошельки или способы');
+    else if (tx.from === tx.to && method(tx, 'from') === method(tx, 'to') && (tx.fromAccountId || null) === (tx.toAccountId || null) && !isReserve) errors.push('Выберите разные кошельки или способы');
   } else errors.push('Неизвестный тип операции');
   return errors;
 }
@@ -81,7 +89,7 @@ export function balancesByMethod(txs) {
   const z = () => ({ card: 0, cash: 0 });
   const b = { max: z(), dinara: z(), joint: z() };
   for (const t of txs) {
-    if (t.type === 'income') b[t.wallet][method(t)] += t.amount;
+    if (t.type === 'income' || t.type === 'adjustment') b[t.wallet][method(t)] += t.amount;
     else if (t.type === 'expense') b[t.paidFrom][method(t)] -= t.amount;
     else if (t.type === 'transfer') { b[t.from][method(t, 'from')] -= t.amount; b[t.to][method(t, 'to')] += t.amount; }
     else if (t.type === 'saving') b[t.wallet][method(t)] -= t.amount;
@@ -109,7 +117,8 @@ export function spendByMethod(txs) {
 export function debt(txs) {
   let d = 0;
   for (const t of txs) {
-    if (t.type === 'expense' && t.scope === 'shared') {
+    if (t.type === 'debtAdjustment') d += t.amount;
+    else if (t.type === 'expense' && t.scope === 'shared') {
       const s = splitAmount(t.amount, t.shareMax);
       if (t.paidFrom === 'max') d += s.dinara;
       else if (t.paidFrom === 'dinara') d -= s.max;

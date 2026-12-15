@@ -93,3 +93,26 @@ button.catbtn{background:none;border:0;width:100%;text-align:left;color:var(--in
 .ins-ic{width:34px;height:34px;border-radius:var(--r-sm);flex:none;display:flex;align-items:center;justify-content:center;font-size:var(--t-lg);color:var(--c,var(--max));background:color-mix(in srgb,var(--c,var(--max)) 14%,var(--surface))}
 .ins.good{--c:var(--pos)}.ins.warn{--c:var(--joint)}.ins.info{--c:var(--max)}
 @media (prefers-reduced-motion:reduce){.vz-g{transition:none}}
+
+/* Сравнение месяцев и отчёт пары */
+.rp{overflow-wrap:anywhere;line-height:1.4}
+.rp .card{padding:16px;margin-bottom:12px}
+.rp p{margin:8px 0}
+.rp .linkbtn{display:inline-flex;align-items:center;min-height:44px}
+.rp-big{font-size:36px;font-weight:550;font-variant-numeric:tabular-nums}
+.rp-row,.rp-bar,.rp-compare{display:grid;align-items:center;gap:8px;padding:8px 0;grid-template-columns:1fr minmax(0,48%);text-align:left;font-variant-numeric:tabular-nums;font-size:var(--t-sm)}
+.rp-row b,.rp-bar b,.rp-compare>*+*{text-align:right;font-weight:550}
+.rp-bar{grid-template-columns:32px 1fr minmax(0,43%)}
+.rp-track{background:var(--surface2);height:9px;position:relative;border-radius:4px;overflow:hidden}
+.rp-track i{height:100%;position:absolute;background:var(--accent);border-radius:4px}
+.rp-track .minus{background:var(--neg)}
+.rp-compare{grid-template-columns:24% 1fr 1fr;border-bottom:1px solid var(--line);font-size:13px}
+.rp-compare>*+*:last-child{color:var(--muted)}
+.rp details{border-top:1px solid var(--line)}
+.rp summary,.rp-field{min-height:44px;padding:12px 0;color:var(--accent);cursor:pointer}
+.rp-field{display:block;color:var(--ink);font-size:var(--t-sm)}
+.rp-field select{display:block;width:100%;font:inherit;font-size:16px;color:var(--ink);background:var(--surface2);border:1px solid var(--line);border-radius:12px;padding:10px;margin-top:8px}
+.rp-purchase{width:100%;min-height:44px;padding:0;border:0;background:none;color:var(--ink)}
+.rp-purchase+.rp-purchase{border-top:1px solid var(--line)}
+.rp .rp-purchase .rp-row{grid-template-columns:1fr minmax(0,42%)}
+@media(max-width:365px){.rp .card{padding:12px}.rp-compare{gap:4px;font-size:12px}}

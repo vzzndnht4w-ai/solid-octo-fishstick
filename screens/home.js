@@ -10,7 +10,8 @@ import { txView } from './feed.js';
 import { txBadge } from '../lib/together-ui.js';
 import { backupDue, backupMarks, snoozeBackup, daysSince } from '../lib/backup.js';
 import { isConnected as syncOn } from '../lib/sync.js';
-import { hiddenBlocks } from '../lib/home-blocks.js';
+import { forecastWidget } from './forecast.js';
+import { hiddenBlocks, orderedBlocks } from '../lib/home-blocks.js';
 import { openSettingsTab } from './settings.js';
 
 const OLD_DEBT_DAYS = 14, OLD_DEBT_MIN = 100000;
@@ -101,10 +102,16 @@ function recentHtml(s) {
 }
 
 // ---------- Порядок блоков: цели и бюджеты, ближайшее, остальное ----------
-const pick = (...ids) => ids.map((id) => widgets.find((w) => w.id === id)).filter(Boolean);
-const BUDGET = pick('budgets'), PLAN = pick('goals', 'savings'), SOON = pick('upcoming');
-const REST = widgets.filter((w) => !BUDGET.includes(w) && !PLAN.includes(w) && !SOON.includes(w));
-const draw = (list, s, a, off = []) => list.filter((w) => !off.includes(w.id)).map((w) => w.render(s, a)).join('');
+const byId = new Map(widgets.map(w=>[w.id,w]));
+function homeSections(s,a,off) {
+  return orderedBlocks(s.settings,s.viewer).filter(id=>!off.includes(id)).map(id => {
+    if (id === 'forecast') return forecastWidget(s,a);
+    if (id === 'recent') return recentHtml(s);
+    if (id === 'chart') return s.txs.length ? chartHtml() : '';
+    if (id === 'people') return s.txs.length ? peopleHtml(s,a) : '';
+    return byId.get(id)?.render(s,a) || '';
+  }).join('');
+}
 
 // ---------- График «Динамика» ----------
 function drawChart(root, s, a, st, animate) {
@@ -266,11 +273,12 @@ export default {
     const backup = backupDue({ txCount: all.length, ...bm, synced: syncOn() }) ? `<div class="tip btip"><span class="tile">${ic('download')}</span><div><b>Сохраните резервную копию</b><br><span class="muted">Все данные лежат только на этом телефоне. ${ago == null ? 'Копий ещё не было.' : `Последняя копия: ${ago} ${plural(ago, 'день', 'дня', 'дней')} назад.`}</span><div class="btip-act"><button class="linkbtn" data-backup>Сохранить копию</button><button class="linkbtn later" data-backup-later>Позже</button></div></div></div>` : '';
     const hidden = isHidden();
     // В скрытом режиме денежные данные не попадают в DOM, включая доступные подписи графика.
+    const pending = s.requests.some(x=>x.author!==s.viewer);
+    const purchases = s.pairPlans.some(x=>x.kind==='approval' && x.status==='waiting' && x.author!==s.viewer);
     const details = hidden ? '' : `${actionsHtml(all, d, a.today())}
-      ${draw(BUDGET, s, a, off)}${draw(SOON, s, a, off)}
-      ${off.includes('recent') ? '' : recentHtml(s)}${draw(PLAN, s, a, off)}
-      ${all.length && !off.includes('chart') ? chartHtml() : ''}
-      ${all.length && !off.includes('people') ? peopleHtml(s, a) : ''}${draw(REST, s, a, off)}`;
+      ${pending ? '<button class="ghost" data-home-open="manage">Проверить запрос на изменение данных</button>' : ''}
+      ${purchases ? '<button class="ghost" data-home-open="pair">Согласовать покупки</button>' : ''}
+      ${homeSections(s,a,off)}`;
     return `<div class="home stack"><div class="top"><h1 class="wordmark">Мы</h1><div class="topr">${bell(s.viewer)}<button class="pair-switch" data-switch aria-label="Сменить пользователя. Сейчас ${esc(nameOf(s.viewer))}">${av(s.viewer)}${av(other(s.viewer))}</button></div></div>
     ${heroHtml(all, hidden, s.goals)}${backup}${details}
     <button type="button" class="homecfg" data-homecfg>Настроить главную${off.length ? ` · скрыто: ${off.length}` : ''}</button></div>`;
@@ -280,6 +288,7 @@ export default {
     delete root.dataset.fresh;
     resizeWatch?.disconnect();
     bindHero(root, s, a);
+    $$('[data-home-open]',root).forEach(b=>b.onclick=()=>a.go(b.dataset.homeOpen));
     if ($('[data-chart]', root)) bindChart(root, s, a, fresh);
     $('[data-homecfg]', root).onclick = () => { openSettingsTab('view'); a.go('settings'); };
     $('[data-inbox]', root).onclick = () => a.go('inbox');
@@ -290,6 +299,8 @@ export default {
     if (all) all.onclick = () => a.go('feed');
     const off = hiddenBlocks(s.settings, s.viewer);
     if (!isHidden()) widgets.forEach((w) => !off.includes(w.id) && w.bind && w.bind(root, s, a));
+    const forecastLink = $('[data-plan-go="forecast"]', root);
+    if (forecastLink) forecastLink.onclick = () => a.go('forecast');
     if (fresh) stagger(root, '.home>*');
   },
 };

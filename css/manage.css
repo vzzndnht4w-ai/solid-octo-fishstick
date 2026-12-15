@@ -1,0 +1,12 @@
+.manage .card{min-width:0;overflow-wrap:anywhere}
+.manage .card h2{margin:0 0 8px}
+.manage .card p{margin:8px 0}
+.manage .card .ghost,.manage .card .primary{margin-top:12px;text-align:center;min-height:44px}
+.manage #mg-source{font-size:var(--t-sm);text-overflow:ellipsis}
+.manage .mg-dates{display:grid;grid-template-columns:repeat(auto-fit,minmax(138px,1fr));gap:8px;margin-top:16px}
+.manage .mg-dates label{min-width:0;color:var(--muted)}
+.manage .mg-dates input{margin-top:4px;padding-inline:8px;min-width:0;max-width:100%}
+.manage .manage-delta,.manage .manage-bin{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;border:0;border-top:1px solid var(--line);padding:12px 0;width:100%;text-align:left;background:none}
+.manage .manage-delta b{font-variant-numeric:tabular-nums}
+.manage .manage-bin b{color:var(--accent)}
+.manage .manage-bin small{display:block;color:var(--muted)}

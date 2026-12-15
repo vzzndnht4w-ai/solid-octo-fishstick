@@ -1,0 +1,17 @@
+.ac-view .primary{margin:0}
+.ac-view h2,.ac-view .row{flex-wrap:wrap;overflow-wrap:anywhere}
+.ac-view .big{margin:12px 0}
+.ac-row{display:flex;align-items:center;width:100%;text-align:left;color:inherit;gap:8px;background:none;border:0;border-top:1px solid var(--line);padding:14px 0;overflow-wrap:anywhere}
+.ac-row span{flex:1;min-width:0}
+.ac-row b{max-width:50%;text-align:right;font-weight:550}
+.ac-row small{display:block;color:var(--muted)}
+.ac-row:last-child{padding-bottom:4px}
+.ac-view .row{margin-bottom:12px}
+.ac-mark{display:inline-block;width:12px;height:12px;border-radius:4px;background:var(--ac);flex:none;margin-right:4px}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]) .ac-mark{background:var(--ac-dark)}}
+[data-theme=dark] .ac-mark{background:var(--ac-dark)}
+.account-form label,.ac-pick{display:block;margin:12px 0;font-size:var(--t-sm);color:var(--muted)}
+.account-form select,.ac-pick select{appearance:auto;width:100%;min-width:0;max-width:100%;min-height:44px;background:var(--surface);color:var(--ink);font:inherit;font-size:16px;border:1px solid var(--line);border-radius:var(--r-sm);padding:8px}
+.account-form select,.account-form input,.ac-pick select{margin-top:4px}
+.account-form .ac-check{display:flex;align-items:center;gap:8px;min-height:44px}
+.account-form .ac-check input{width:20px;height:20px;margin:0}

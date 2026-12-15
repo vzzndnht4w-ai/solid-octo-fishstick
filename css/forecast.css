@@ -1,0 +1,15 @@
+.fc-widget,.fc-row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;overflow-wrap:anywhere}
+.fc-widget{width:100%;padding:16px;text-align:left;background:var(--surface2);border:0;border-radius:var(--r-md);color:var(--ink)}
+.fc-widget small{display:block;color:var(--muted);font-size:13px;margin-bottom:4px}
+.fc-widget b{font-size:18px;font-weight:550}
+.fc-action{color:var(--accent);font-weight:550;font-size:14px}
+.fc .card{overflow-wrap:anywhere}
+.fc h2{margin:0 0 12px}
+.fc p,.fc output{display:block;color:var(--muted);font-size:14px;line-height:1.45;margin:8px 0}
+.fc .neg{color:var(--neg)}
+.fc input{min-width:0}
+.fc-big{font-size:clamp(22px,6.6vw,32px);font-weight:550;margin-bottom:16px}
+.fc-row{font-size:14px;gap:4px 12px;padding:8px 0;border-bottom:1px solid var(--line)}
+.fc-row b{margin-left:auto;font-weight:600}
+.fc .ghost{margin-top:8px}
+.fc-goal{margin:12px 0}

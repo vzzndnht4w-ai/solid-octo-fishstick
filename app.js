@@ -1,3 +1,11 @@
+import historyLog from './screens/historyLog.js';
+import imports from './screens/imports.js';
+import insights from './screens/insights.js';
+import pair from './screens/pair.js';
+import forecast from './screens/forecast.js';
+import accounts from './screens/accounts.js';
+import manage from './screens/manage.js';
+import { trashTx } from './lib/manage.js';
 import { removalError } from './lib/savings.js';
 // Роутер и оболочка приложения. Каждый экран — модуль в screens/: { render(s, a) → html, bind(root, s, a) }.
 import { PEOPLE, WALLETS, applyProfiles } from './ledger.js';
@@ -39,8 +47,8 @@ import { initBadges } from './lib/badges.js';
 import { parseQuickLink, findTemplate, isSecret } from './lib/tools.js';
 import { quickAdd } from './lib/tools-ui.js';
 
-const SCREENS = { home, feed, stats, add, more, settings, budgets, goals, recurring, data, profile, sync: syncScreen, date: dateScreen, challenges, wrapped, templates, calendar, inbox, notifications, savings, scan };
-const TAB_OF = { settings: 'more', budgets: 'more', goals: 'more', recurring: 'more', data: 'more', profile: 'more', sync: 'more', date: 'more', challenges: 'more', wrapped: 'more', templates: 'more', calendar: 'more', inbox: 'more', notifications: 'more', savings: 'more', scan: 'add' };
+const SCREENS = { historyLog, imports, insights, pair, forecast, accounts, manage, home, feed, stats, add, more, settings, budgets, goals, recurring, data, profile, sync: syncScreen, date: dateScreen, challenges, wrapped, templates, calendar, inbox, notifications, savings, scan };
+const TAB_OF = { historyLog: 'more', imports: 'more', insights: 'more', pair: 'more', forecast: 'more', accounts: 'more', manage: 'more', settings: 'more', budgets: 'more', goals: 'more', recurring: 'more', data: 'more', profile: 'more', sync: 'more', date: 'more', challenges: 'more', wrapped: 'more', templates: 'more', calendar: 'more', inbox: 'more', notifications: 'more', savings: 'more', scan: 'add' };
 const view = $('#view'), nav = $('#tabs'), sheet = $('#sheet'), toastEl = $('#toast');
 
 let route = 'home';
@@ -58,7 +66,11 @@ const needLock = (s) => !!(s.viewer && s.settings.pins?.[s.viewer]);
 let locked = needLock(store.get());   // при запуске PIN спрашивается всегда
 let locking = false, hiddenAt = 0;
 /** Имена, цвета и тема из сохранённых данных → ledger.js и CSS. Вызывается при старте и после каждого изменения. */
-const applyAll = (s) => { applyProfiles(s.profiles); applyAccents(s.profiles); applyTheme(s.settings.theme); };
+const applyAll = (s) => {
+  const root = document.documentElement;
+  root.dataset.density = s.settings.compact ? 'compact' : 'regular';
+  root.style.setProperty('--reading-size', [16,18,20].includes(s.settings.readingSize) ? s.settings.readingSize+'px' : '16px');
+  applyProfiles(s.profiles); applyAccents(s.profiles); applyTheme(s.settings.theme); };
 applyAll(store.get());
 
 async function runLock() {
@@ -108,7 +120,7 @@ const api = {
   },
   back() { SCREENS[route]?.leave?.(); route = history.pop() || 'more'; render(); window.scrollTo(0, 0); },
   editTx(t) { startEdit(t, store.get()); route = 'add'; render(); window.scrollTo(0, 0); },
-  openTx: (id) => openSheet(id),
+  openTx: (id, deleting = false) => { confirmDel = deleting; openSheet(id); },
   toast,
   lock: lockNow,
 };
@@ -127,7 +139,7 @@ let confirmDel = false;
 function openSheet(id) {
   const s = store.get(), t = s.txs.find((x) => x.id === id); if (!t) return;
   const v = txView(t, s.viewer), mine = !isSecret(t, s.viewer, todayStr());
-  const own = t.goalId ? 'Цели' : t.type === 'saving' ? 'Накопления' : '';   // правятся в своём разделе
+  const own = ['adjustment','debtAdjustment'].includes(t.type) ? 'Управление балансом' : t.goalId ? 'Цели' : t.type === 'saving' ? 'Накопления' : '';   // правятся в своём разделе
   const kv = (k, val) => `<div class="row"><span class="muted">${k}</span><b>${val}</b></div>`;
   const mname = (m) => (m === 'cash' ? 'Наличные' : 'Карта');
   let rows = kv('Дата', `${dayLabel(t.date)}, ${t.date.slice(8)}.${t.date.slice(5, 7)}.${t.date.slice(0, 4)}`);
@@ -135,10 +147,19 @@ function openSheet(id) {
   if (t.type === 'income') rows += kv('Кто', esc(nameOf(t.person))) + kv('Куда', esc(WALLETS[t.wallet])) + kv('Способ', mname(methodOf(t)));
   if (t.type === 'saving') rows += kv('Кто', esc(nameOf(t.person))) + kv(t.amount > 0 ? 'Откуда' : 'Куда', esc(WALLETS[t.wallet])) + kv('Способ', mname(methodOf(t)));
   if (t.type === 'transfer') rows += kv('Откуда', esc(WALLETS[t.from])) + kv('Куда', esc(WALLETS[t.to]));
+  if (t.type === 'adjustment') rows += kv('Кошелёк', esc(WALLETS[t.wallet])) + kv('Способ', mname(methodOf(t)));
+  for (const [key,label] of [['accountId','Счёт'],['fromAccountId','Со счёта'],['toAccountId','На счёт']]) {
+    const acc = mine && t[key] && s.accounts.find(x => x.id === t[key]);
+    if (acc) rows += kv(label, esc(acc.name));
+  }
   if (t.note && mine) rows += kv('Заметка', esc(t.note));
+  const photo = mine && /^data:image\/jpeg;base64,[a-zA-Z0-9+/=]+$/.test(t.photo)
+    ? `<details><summary>Фото чека</summary><img src="${t.photo}" alt="Чек" style="max-width:100%"></details>` : '';
+  const duplicate = mine && !own && ['expense','income','transfer'].includes(t.type);
   sheet.hidden = false;
   sheet.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-label="Операция"><div class="grab"></div><div class="row" style="justify-content:flex-start;gap:12px">${v.icon}<div><b style="font-size:18px">${esc(v.title)}</b></div></div>
-    <div class="big ${v.cls}" style="margin-top:12px">${v.amt}</div><div class="kvs">${rows}</div>
+    <div class="big ${v.cls}" style="margin-top:12px">${v.amt}</div><div class="kvs">${rows}</div>${photo}
+    ${duplicate && !confirmDel ? '<button class="ghost" data-sheet="copy">Повторить сегодня</button>' : ''}
     ${own ? `<p class="muted sm" style="margin:-4px 0 10px">Эта операция меняется в разделе «${own}». Здесь её можно только удалить.</p>` : ''}<div class="btns">${confirmDel ? `<button data-sheet="cancel">Не удалять</button><button class="del" data-sheet="del2">Да, удалить</button>` : `<button data-sheet="edit" ${mine && !own ? '' : 'disabled style="opacity:.4"'} ${own ? `title="Меняется в разделе «${own}»"` : ''}>Изменить</button><button class="del" data-sheet="del">Удалить</button>`}</div>${sheetBlock(s, t)}</div>`;
   const opener = document.activeElement;
   const close = () => { sheet.hidden = true; sheet.innerHTML = ''; confirmDel = false; document.removeEventListener('keydown', onKey); if (opener && opener.isConnected) opener.focus(); };
@@ -149,14 +170,31 @@ function openSheet(id) {
   bindSheetBlock(sheet, t);
   $$('[data-sheet]', sheet).forEach((b) => (b.onclick = () => {
     const act = b.dataset.sheet;
-    if (act === 'edit') { close(); api.editTx(t); }
+    if (act === 'copy') {
+      close();
+      const fields = ['type','person','category','scope','paidFrom','wallet','method','from','to','fromMethod','toMethod','note','hidden','shareMax','accountId','fromAccountId','toAccountId'];
+      const copy = Object.fromEntries(fields.filter(k => t[k] != null).map(k => [k,t[k]]));
+      startWith({ ...copy, amount: String(t.amount / 100).replace('.', ','), date: todayStr() }, store.get());
+      api.go('add', { keepDraft:true });
+    } else if (act === 'edit') { close(); api.editTx(t); }
     else if (act === 'del') { close(); confirmDel = true; openSheet(id); }
     else if (act === 'cancel') { close(); openSheet(id); }
     else if (act === 'del2') {
       close();
       const reason = removalError(store.get(), id);
       if (reason) return toast(reason);
-      store.remove(id); toast('Операция удалена', { label: 'Отменить', fn: () => store.restore(t) }); }
+      try {
+        store.atomic(st => {
+          const current = st.txs.find(x => x.id === id);
+          if (JSON.stringify(current) !== JSON.stringify(t)) throw Error('Операция изменилась. Откройте её заново.');
+          trashTx(st,current);
+          st.txs = st.txs.filter(x => x.id !== id);
+        });
+        toast('В корзине на 30 дней', { label:'Отменить', fn: () => {
+          try { store.restore(t); } catch (e) { toast(e.message); }
+        } });
+      } catch (e) { toast(e.message); }
+    }
   }));
 }
 

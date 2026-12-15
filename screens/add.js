@@ -1,3 +1,7 @@
+import { accountError } from '../lib/accounts.js';
+import { askApproval, pairMode, needsApproval } from '../lib/pair.js';
+import { renderTools, bindTools, checkTools, saveTools } from '../lib/input.js';
+import { store } from '../store.js';
 import { WALLETS, EXPENSE_CATEGORIES, INCOME_CATEGORIES, other, splitAmount, shareByIncome, inMonth, validate, method as methodOf, parseMoney } from '../ledger.js';
 import { ic, av, esc, nameOf, feminine, catOf, money as fm, todayStr, dayLabel, $, $$ } from '../core.js';
 import '../lib/tools-ui.js';
@@ -8,7 +12,7 @@ let moreOpen = false;    // раскрыт ли блок «Детали» (сп�
 let wantFocus = false;   // форму только что открыли пустой: курсор сразу в сумму
 
 const autoShare = (s) => (s.settings.splitByIncome ? incomeShare(s.txs, todayStr(), 3) : null);
-const newDraft = (s) => ({ editId: null, shareAuto: autoShare(s) != null, revealOn: '', revealMode: 'never', type: 'expense', amount: '', person: s.viewer, category: EXPENSE_CATEGORIES[0], scope: 'shared', paidFrom: s.viewer, method: s.settings.defaultMethod || 'card', shareMax: autoShare(s) ?? s.settings.defaultShare ?? 50, note: '', hidden: false, wallet: s.viewer, from: s.viewer, fromMethod: 'card', to: 'joint', toMethod: 'card', date: todayStr() });
+const newDraft = (s) => ({ editId: null, shareAuto: autoShare(s) != null, revealOn: '', revealMode: 'never', type: 'expense', amount: '', person: s.viewer, category: EXPENSE_CATEGORIES[0], scope: pairMode(s) === 'separate' ? 'personal' : 'shared', paidFrom: s.viewer, method: s.settings.defaultMethod || 'card', shareMax: autoShare(s) ?? s.settings.defaultShare ?? 50, note: '', hidden: false, wallet: s.viewer, from: s.viewer, fromMethod: 'card', to: 'joint', toMethod: 'card', date: todayStr() });
 const draftFrom = (t, s) => ({ ...newDraft(s), ...t, editId: t.id, person: t.person || t.from || s.viewer, amount: String(t.amount / 100).replace('.', ','), method: methodOf(t), fromMethod: methodOf(t, 'from'), toMethod: methodOf(t, 'to'), note: t.note || '', hidden: !!t.hidden, shareAuto: false, revealOn: t.revealOn || '', revealMode: t.revealOn ? 'date' : 'never' });
 
 export const startEdit = (t, s) => { draft = draftFrom(t, s); error = ''; moreOpen = true; wantFocus = false; };
@@ -21,6 +25,16 @@ const chips = (name, items, cur, cls = () => '') => `<div class="chips" data-chi
 const personChips = (name, cur) => chips(name, ['max', 'dinara'].map((p) => [p, `${av(p, 'sm')}${esc(nameOf(p))}`]), cur, (v) => v);
 const walletChips = (name, cur) => chips(name, Object.entries(WALLETS).map(([w, l]) => [w, esc(l)]), cur, (v) => v);
 const methodChips = (name, cur) => chips(name, [['card', `${ic('card')} Карта`], ['cash', `${ic('cash')} Наличные`]], cur);
+function accountPick(s, dr, key, owner) {
+  const personal = key === 'accountId' && dr.type === 'expense' && dr.scope === 'personal';
+  const options = s.accounts.filter(x => !personal || x.owner === owner);
+  if (!options.length) return '';
+  const label = key === 'fromAccountId' ? 'Списать со счёта' : key === 'toAccountId' ? 'Зачислить на счёт' : 'Счёт';
+  return `<label class="ac-pick">${label}<select data-account-key="${key}">
+    <option value="">Без привязки к счёту</option>${options.map(x =>
+      `<option value="${esc(x.id)}" ${dr[key] === x.id ? 'selected' : ''}>${esc(x.name)} · ${esc(x.owner === 'joint' ? 'Общий' : nameOf(x.owner))}</option>`).join('')}
+    </select></label>`;
+}
 const catGrid = (list, cur) => `<div class="cats" data-chips="category">${list.map((c) => { const [i, h] = catOf(c); return `<button type="button" data-v="${esc(c)}" class="catb ${cur === c ? 'on' : ''}" aria-pressed="${cur === c}" style="--h:${h}"><span class="tile" style="--h:${h}">${ic(i)}</span>${esc(c)}</button>`; }).join('')}</div>`;
 
 const shown = {}; // положение скользящей пилюли до перерисовки: пилюля плавно переезжает на новый пункт
@@ -58,6 +72,10 @@ function readForm() {
 function updatePreview() {
   const lab = $('#f-sharelabel'), pv = $('#f-preview');
   readForm();
+  if (!draft.editId && draft.type === 'expense') {
+    $('#f-save').textContent = needsApproval(store.get(), {type:'expense',scope:draft.scope,amount:parseMoney(draft.amount)})
+      ? 'Отправить на согласование' : 'Добавить расход';
+  }
   if (!lab || !pv) { const d0 = $('#f-dsum'); if (d0) d0.textContent = detailsSummary(draft); return; }
   const sp = splitAmount(parseMoney(draft.amount) || 0, draft.shareMax), pf = draft.paidFrom;
   const ds = $('#f-dsum'); if (ds) ds.textContent = detailsSummary(draft);
@@ -89,8 +107,8 @@ export default {
     const date = `<label class="l" for="f-date">Дата</label><input type="date" id="f-date" value="${dr.date}">`;
     if (dr.type === 'transfer') {
       h += `<label class="l">Быстро</label><div class="chips"><button type="button" class="chip" data-preset="cash">${ic('cash')} Снял(а) наличные</button><button type="button" class="chip" data-preset="joint">${ic('bank')} В общий баланс</button><button type="button" class="chip" data-preset="settle">${ic('swap')} Вернул(а) долг</button></div>
-      <label class="l">Откуда</label>${walletChips('from', dr.from)}<div style="height:8px"></div>${methodChips('fromMethod', dr.fromMethod)}
-      <label class="l">Куда</label>${walletChips('to', dr.to)}<div style="height:8px"></div>${methodChips('toMethod', dr.toMethod)}
+      <label class="l">Откуда</label>${walletChips('from', dr.from)}<div style="height:8px"></div>${methodChips('fromMethod', dr.fromMethod)}${accountPick(s,dr,'fromAccountId',dr.from)}
+      <label class="l">Куда</label>${walletChips('to', dr.to)}<div style="height:8px"></div>${methodChips('toMethod', dr.toMethod)}${accountPick(s,dr,'toAccountId',dr.to)}
       <div class="preview">Перевод в «Общий баланс» — пополнение, а не расход. Между вашими кошельками — взаиморасчёт, он гасит долг.</div>${date}${note}`;
     } else {
       // Сверху только то, что меняется почти в каждой операции; остальное — в «Деталях» со сводкой в одну строку.
@@ -99,13 +117,14 @@ export default {
         <summary><span>${title}</span><b>${esc(value)}</b>${ic('right')}</summary>
         <div class="pay-options">${controls}</div></details>`;
       const source = expense ? (shared ? dr.paidFrom : dr.person) : dr.wallet;
-      const payment = (source === 'joint' ? 'Общий кошелёк' : nameOf(source)) + (dr.method === 'cash' ? ' · Наличные' : ' · Карта');
+      const selected = s.accounts.find(x => x.id === dr.accountId);
+      const payment = selected ? selected.name + ' · ' + (source === 'joint' ? 'Общий' : nameOf(source)) : (source === 'joint' ? 'Общий кошелёк' : nameOf(source)) + (dr.method === 'cash' ? ' · Наличные' : ' · Карта');
       const wallets = shared ? walletChips('paidFrom', source) : expense ? '' : walletChips('wallet', source);
       h += category(expense ? cats('expense', EXPENSE_CATEGORIES) : cats('income', INCOME_CATEGORIES));
       h += selector(expense ? 'Оплата' : 'Зачисление', payment,
         `<label class="l">${expense ? 'Кто платит' : 'Кто получил'}</label>${personChips('person', dr.person)}
         ${wallets ? `<label class="l">Кошелёк</label>${wallets}` : ''}
-        <label class="l">Способ</label>${methodChips('method', dr.method)}`);
+        <label class="l">Способ</label>${methodChips('method', dr.method)}${accountPick(s,dr,'accountId',source)}`);
       let more = '';
       if (expense) {
         h += selector('Покупка', shared ? 'Для двоих' : 'Личная · ' + nameOf(dr.person),
@@ -123,13 +142,33 @@ export default {
       more += tplBlock(dr);
       h += `${note}<details class="fmore" id="f-more" ${moreOpen ? 'open' : ''}><summary><span class="fm-t">Детали</span><span class="fm-s" id="f-dsum">${esc(detailsSummary(dr))}</span>${ic('right')}</summary><div class="fm-b">${more}</div></details>`;
     }
-    return h + `<div class="savebar"><button class="primary" id="f-save">${dr.editId ? 'Сохранить изменения' : ({ expense: 'Добавить расход', income: 'Добавить доход', transfer: 'Перевести' })[dr.type]}</button></div></div>`;
+    return h + renderTools(dr,s) + `<div class="savebar"><button class="primary" id="f-save">${dr.editId ? 'Сохранить изменения' : ({ expense: 'Добавить расход', income: 'Добавить доход', transfer: 'Перевести' })[dr.type]}</button></div></div>`;
   },
   bind(root, s, a) {
+    bindTools(root,s,a,draft,readForm);
+    $$('[data-account-key]',root).forEach(select => select.onchange = () => {
+      readForm();
+      const key = select.dataset.accountKey;
+      const account = s.accounts.find(x => x.id === select.value);
+      draft[key] = account?.id || null;
+      if (account) {
+        const ownerKey = key === 'fromAccountId' ? 'from' : key === 'toAccountId' ? 'to' : draft.type === 'income' ? 'wallet' : 'paidFrom';
+        draft[ownerKey] = account.owner;
+        draft[key === 'accountId' ? 'method' : ownerKey + 'Method'] = account.method;
+      }
+      a.render();
+      const target = $('[data-account-key="' + key + '"]',root);
+      if (key === 'accountId') target?.closest('details').querySelector('summary').focus({preventScroll:true});
+      else target?.focus({preventScroll:true});
+    });
     const exit = $('[data-exit]', root);
     if (exit) exit.onclick = () => { reset(); a.back(); };
     const setChip = (name, v) => {
       readForm(); error = ''; draft[name] = v;
+      if (name === 'type') draft.fromAccountId = draft.toAccountId = draft.accountId = null;
+      if (['from','fromMethod'].includes(name)) draft.fromAccountId = null;
+      if (['to','toMethod'].includes(name)) draft.toAccountId = null;
+      if (['paidFrom','wallet','method','person','scope'].includes(name)) draft.accountId = null;
       if (name === 'type') draft.category = v === 'income' ? (INCOME_CATEGORIES[0]) : EXPENSE_CATEGORIES[0];
       if (name === 'person') {
         if (draft.wallet !== 'joint') draft.wallet = v;
@@ -152,6 +191,7 @@ export default {
       el.style.setProperty('--i', el.dataset.to);
     });
     $$('[data-preset]', root).forEach((b) => (b.onclick = () => {
+      draft.fromAccountId = draft.toAccountId = null;
       readForm(); const p = draft.person || s.viewer;
       if (b.dataset.preset === 'cash') Object.assign(draft, { from: p, fromMethod: 'card', to: p, toMethod: 'cash' });
       if (b.dataset.preset === 'joint') Object.assign(draft, { from: p, fromMethod: 'card', to: 'joint', toMethod: 'card' });
@@ -216,11 +256,35 @@ export default {
         tx = { ...tx, person: draft.person, scope: draft.scope, category: draft.category, method: draft.method, paidFrom: draft.scope === 'personal' ? draft.person : draft.paidFrom };
         if (draft.scope === 'shared') tx.shareMax = draft.shareMax;
       } else tx = { ...tx, from: draft.from, to: draft.to, fromMethod: draft.fromMethod, toMethod: draft.toMethod };
+      if (draft.editId) Object.assign(tx, { accountId:null, fromAccountId:null, toAccountId:null });
+      if (tx.type === 'transfer') {
+        if (draft.fromAccountId) tx.fromAccountId = draft.fromAccountId;
+        if (draft.toAccountId) tx.toAccountId = draft.toAccountId;
+      } else if (draft.accountId) tx.accountId = draft.accountId;
       if (draft.receipt) tx.receipt = draft.receipt;   // номер чека из QR: тот же чек второй раз не добавить
       const errs = validate(tx);
+      const invalidAccount = accountError(tx, s.accounts);
+      if (invalidAccount) errs.push(invalidAccount);
+      if (!errs.length) {
+        const toolError = checkTools(tx,draft,s);
+        if (toolError) errs.push(toolError);
+      }
       if (draft.receipt && s.txs.some((t) => t.receipt === draft.receipt && t.id !== draft.editId)) errs.push('Этот чек уже добавлен');
       if (errs.length) { error = errs[0]; a.render(); return; }
-      if (draft.editId) a.store.update(draft.editId, tx); else a.store.add(tx);
+      try {
+        if (!draft.editId && askApproval(a,tx)) {
+          reset(); a.go('pair'); a.toast('Покупка отправлена на согласование'); return;
+        }
+        if (!saveTools(tx,draft,s,a)) {
+          a.store.atomic(st => {
+            if (draft.editId) {
+              const old = st.txs.find(t => t.id === draft.editId);
+              if (!old) throw Error('Операция уже удалена');
+              Object.assign(old,tx);
+            } else st.txs.push({id:crypto.randomUUID(),createdAt:Date.now(),...tx});
+          });
+        }
+      } catch (e) { a.toast(e.message || 'Не удалось сохранить операцию'); return; }
       a.setMonth(tx.date.slice(0, 7));
       const edited = !!draft.editId;
       draft = null; error = ''; tplOpen = false;
