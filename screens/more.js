@@ -64,6 +64,9 @@ export default {
     };
     return `<div class="top sub"><button class="back" data-back aria-label="Назад">${ic('left')}</button><h1>Настройки приложения</h1></div><div class="hub">
     <button class="card profile-row" data-go="profile"><span class="row" style="justify-content:flex-start;gap:12px">${av(s.viewer)}<span style="text-align:left"><b>${esc(nameOf(s.viewer))}</b><br><span class="muted sm">Мой профиль</span></span></span><span class="muted">${ic('right')}</span></button>
+    <a class="account-mode-link" href="?go=secureAccounts"><span>
+      <b>Отдельные аккаунты</b><small>Личный вход и общий кошелёк по приглашению</small>
+    </span>${ic('right')}</a>
     ${groupsHtml(GROUPS, counts)}
     <button class="ghost" data-switch>${ic('swap')} Войти как ${esc(nameOf(s.viewer === 'max' ? 'dinara' : 'max'))}</button>
     </div>`;
