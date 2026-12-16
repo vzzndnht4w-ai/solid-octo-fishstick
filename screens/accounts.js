@@ -1,9 +1,10 @@
-import { WALLETS, parseMoney, validate } from '../ledger.js';
-import { $, $$, esc, subHeader, money, dayLabel, ic } from '../core.js';
+import { WALLETS, parseMoney, validate, reservedInGoals, other } from '../ledger.js';
+import { $, $$, esc, nameOf, money, dayLabel, ic } from '../core.js';
 import { openSheet } from '../planui.js';
 import { parseTarget } from '../lib/manage.js';
 import { reconcileAccount, KINDS, accountMethod, accountDelta, accountTotals, openingTx, validAccount } from '../lib/accounts.js';
 import { ACCENTS } from '../lib/appearance.js';
+import { totalFor, isMasked } from '../lib/savings.js';
 import { isSecret } from '../lib/tools.js';
 import { startWith } from './add.js';
 
@@ -137,22 +138,45 @@ function details(account, s, a) {
 export default {
   render(s) {
     const { amounts, rest } = accountTotals(s.txs,s.accounts);
-    const groups = ['joint','max','dinara'].map(owner => {
+    const owners = ['joint', s.viewer, other(s.viewer)];
+    const reserved = reservedInGoals(s.txs);
+    const saved = totalFor(s.savings, s.viewer, s.txs);
+    const masked = s.savings.some(x => isMasked(x, s.viewer));
+    let walletTotal = 0;
+    const groups = owners.map(owner => {
       const accounts = s.accounts.filter(x => x.owner === owner);
       const unmatched = rest[owner];
       const total = unmatched.cash + unmatched.card + accounts.reduce((sum,x)=>sum+amounts.get(x.id),0);
-      return `<section class="card"><div class="row"><b>${esc(ownerLabel(owner))}</b><b>${money(total)}</b></div>
+      walletTotal += total;
+      const methods = ['card','cash'].filter(m => unmatched[m] || !accounts.length);
+      return `<section class="ac-wallet">
+        <h2><span>${owner === 'joint' ? 'Общий кошелёк' : esc(nameOf(owner))}</span><b>${money(total)}</b></h2>
+        ${owner === 'joint' && reserved ? `<p class="ac-reserve">В целях ${money(reserved)} · свободно ${money(total - reserved)}</p>` : ''}
         ${accounts.map(x => `<button class="ac-row" data-account="${esc(x.id)}">${dot(x)}
           <span>${esc(x.name)}<small>${KINDS[x.kind]}</small></span><b>${money(amounts.get(x.id))}</b>${ic('right')}</button>`).join('')}
-        ${['card','cash'].map(m=>`<div class="ac-row muted sm"><span>${methodLabel(m)} · без счёта</span><b>${money(unmatched[m])}</b></div>`).join('')}
+        ${methods.length ? `<div class="ac-unassigned">${methods.map(m => `<span>${methodLabel(m)}${accounts.length ? ' без счёта' : ''} <b>${money(unmatched[m])}</b></span>`).join('')}</div>` : ''}
       </section>`;
     }).join('');
-    return `${subHeader('Счета')}<div class="stack ac-view">
-      <button class="primary" data-create>Добавить счёт</button>
-      <p class="muted sm">Счета входят в баланс кошелька. Для расходов и доходов выбирайте счёт в строке оплаты или зачисления.</p>
-      ${groups}<p class="muted sm">Деньги без счёта включают старые операции и записи без выбранного счёта. Безналичные счета учитываются как карта.</p></div>`;
+    return `<div class="ac-view ac-page">
+      <div class="top"><h1>Счета</h1><button class="linkbtn" data-create>${ic('plus')} Добавить счёт</button></div>
+      <section class="ac-summary">
+        <span>На всех кошельках</span>
+        <strong>${money(walletTotal)}</strong>
+        <div class="ac-shortcuts">
+          <button data-ac-go="savings"><span>Накопления ${ic('right')}</span><b>${money(saved)}</b></button>
+          <button data-ac-go="manage"><span>Управление ${ic('right')}</span><b>Сверить баланс</b></button>
+        </div>
+        <p>Накопления считаются отдельно.${masked ? ' Скрытые суммы не включены.' : ''}</p>
+      </section>
+      ${groups}
+      <details class="ac-guide"><summary>Как считаются остатки</summary>
+        <p>Суммы на счетах уже входят в кошельки. При создании счёта выберите «Взять из уже учтённых денег», если вы записывали этот остаток раньше.</p>
+        <p>Старые операции и записи без выбранного счёта учитываются отдельно внутри кошелька. Все безналичные счета относятся к карте. Выбрать счёт можно при оплате или зачислении.</p>
+      </details>
+    </div>`;
   },
   bind(root,s,a) {
+    $$('[data-ac-go]',root).forEach(b=>b.onclick=()=>a.go(b.dataset.acGo));
     $('[data-create]',root).onclick = () => edit(a);
     $$('[data-account]',root).forEach(b=>b.onclick=()=>details(s.accounts.find(x=>x.id===b.dataset.account),s,a));
   },

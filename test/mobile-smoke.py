@@ -52,6 +52,21 @@ def check(browser, url, width, height, theme):
     page.click('[data-eye]')
     assert '₽' not in page.locator('main').inner_html()
     page.click('[data-eye]')
+    page.click('[data-tab=plans]')
+    page.click('[data-go=stats]')
+    assert page.locator('[aria-current=page]').get_attribute('data-tab') == 'plans'
+    page.click('[data-back]')
+    page.click('[data-tab=accounts]')
+    page.click('[data-ac-go=manage]')
+    assert page.locator('[aria-current=page]').get_attribute('data-tab') == 'accounts'
+    page.click('[data-tab=feed]')
+    page.click('.feed-tools summary')
+    page.click('[data-feed-go=imports]')
+    assert page.locator('[aria-current=page]').get_attribute('data-tab') == 'feed'
+    page.click('[data-tab=home]')
+    page.click('[data-settings-hub]')
+    for destination in ('profile', 'settings', 'inbox', 'sync', 'notifications', 'data'):
+        assert page.locator(f'[data-go={destination}]').is_visible()
     page.close()
     ctx.set_offline(True)
     page = ctx.new_page()

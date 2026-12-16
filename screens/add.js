@@ -47,15 +47,9 @@ const REVEAL = [['never', 'Никогда'], ['week', 'Через неделю']
 const revealBlock = (dr) => `<div class="reveal" role="group" aria-label="Открыть партнёру"><span class="rlab">${ic('gift')} Открыть партнёру</span><div class="chips">${REVEAL.map(([v, l]) => `<button type="button" class="chip ${dr.revealMode === v ? 'on' : ''}" data-reveal="${v}" aria-pressed="${dr.revealMode === v}">${l}</button>`).join('')}</div>${dr.revealMode === 'date' ? `<label class="sr" for="f-reveal">Дата раскрытия</label><input type="date" id="f-reveal" value="${esc(dr.revealOn)}" min="${todayStr()}">` : ''}<small class="muted">${dr.revealOn ? 'После этой даты детали увидит партнёр.' : 'Детали останутся скрытыми от партнёра.'}</small></div>`;
 const tplBlock = (dr) => `<div class="tplsave">${tplOpen ? `<div class="card"><label class="l" for="f-tpl" style="margin-top:0">Название шаблона</label><input id="f-tpl" maxlength="30" placeholder="Например, Кофе" value="${esc(dr.note || (dr.type === 'income' ? '' : dr.category))}"><button type="button" class="primary" id="f-tplsave" style="margin-top:12px">Сохранить шаблон</button></div>` : `<button type="button" class="ghost" id="f-tplopen">${ic('qbolt')} Сохранить как шаблон</button>`}</div>`;
 
-/** Строка-сводка свёрнутых «Деталей»: «Карта · платит Максим · 50/50 · Сегодня». */
 function detailsSummary(dr) {
-  const m = dr.method === 'cash' ? 'Наличные' : 'Карта', day = dayLabel(dr.date || todayStr());
-  let parts;
-  if (dr.type === 'income') parts = [m, dr.wallet === 'joint' ? 'в общий баланс' : `в кошелёк: ${nameOf(dr.wallet)}`, day];
-  else if (dr.scope === 'personal') parts = [m, day];
-  else parts = [m, dr.paidFrom === 'joint' ? 'из общего баланса' : `платит ${nameOf(dr.paidFrom)}`, `${dr.shareMax}/${100 - dr.shareMax}`, day];
-  if (dr.hidden) parts.push('скрыто');
-  return parts.join(' · ');
+  if (!dr.hidden) return 'Видно обоим';
+  return dr.revealOn ? 'Скрыто до ' + dayLabel(dr.revealOn) : 'Детали скрыты';
 }
 
 function readForm() {
@@ -72,6 +66,8 @@ function readForm() {
 function updatePreview() {
   const lab = $('#f-sharelabel'), pv = $('#f-preview');
   readForm();
+  const amountField = $('#f-amount');
+  amountField.dataset.length = draft.amount.length > 12 ? 'long' : draft.amount.length > 8 ? 'medium' : 'short';
   if (!draft.editId && draft.type === 'expense') {
     $('#f-save').textContent = needsApproval(store.get(), {type:'expense',scope:draft.scope,amount:parseMoney(draft.amount)})
       ? 'Отправить на согласование' : 'Добавить расход';
@@ -84,8 +80,8 @@ function updatePreview() {
   lab.innerHTML = share('max', draft.shareMax) + share('dinara', 100 - draft.shareMax);
   const debtor = other(pf);
   pv.textContent = pf === 'joint'
-    ? 'Платите из общего кошелька, поэтому новый долг не возникает.'
-    : `${nameOf(pf)} оплачивает покупку. Доля ${nameOf(debtor)} учитывается во взаиморасчётах.`;
+    ? 'Общая оплата без нового долга.'
+    : `Платит ${nameOf(pf)}. Доля ${nameOf(debtor)} войдёт в расчёты.`;
   $('#f-share').style.setProperty('--share', draft.shareMax + '%');
   $('#f-share').setAttribute('aria-valuetext', nameOf('max') + ' ' + draft.shareMax + '%');
 
@@ -96,25 +92,25 @@ export default {
     if (!draft) draft = newDraft(s);
     const dr = draft;
     const cats = (kind, base) => [...base, ...(s.categories[kind] || [])];
-    const category = list => `<details class="choose-category">
-      <summary><span>Категория</span><b>${esc(dr.category)}</b>${ic('right')}</summary>
+    const category = list => `<details class="choose-category" name="entry-choice">
+      <summary>${ic(catOf(dr.category)[0])}<span>Категория</span><b>${esc(dr.category)}</b>${ic('right')}</summary>
       ${catGrid(list, dr.category)}</details>`;
     let h = `<div class="addv"><div class="top">${dr.editId ? '' : `<button class="back" data-exit aria-label="Назад">${ic('left')}</button>`}<h1>${dr.editId ? 'Изменить' : 'Новая операция'}</h1>${dr.editId ? `<button class="av joint" data-cancel aria-label="Отмена">${ic('x')}</button>` : `<button class="ib scanbtn" data-scan aria-label="Сканировать QR чека">${ic('qr')}</button>`}</div>
-    ${slideSeg('type', [['expense', 'Расход'], ['income', 'Доход'], ['transfer', 'Перевод']], dr.type)}
     <div class="amount"><input id="f-amount" inputmode="decimal" placeholder="0" value="${esc(dr.amount)}" aria-label="Сумма" ${error && !parseMoney(dr.amount) ? 'aria-invalid="true" aria-describedby="f-error"' : ''}><span>${esc(s.settings.currency)}</span></div>`;
     if (error) h += `<div id="f-error" role="alert" tabindex="-1" class="error">${esc(error)}</div>`;
-    const note = `<label class="l" for="f-note">Заметка</label><input id="f-note" placeholder="Необязательно" value="${esc(dr.note)}">`;
-    const date = `<label class="l" for="f-date">Дата</label><input type="date" id="f-date" value="${dr.date}">`;
+    h += `<label class="entry-date"><input id="f-date" aria-label="Дата операции" type="date" value="${esc(dr.date)}"></label>
+      ${slideSeg('type', [['expense', 'Расход'], ['income', 'Доход'], ['transfer', 'Перевод']], dr.type)}`;
+    const note = `<label class="entry-note">${ic('edit')}<input id="f-note" aria-label="Заметка" placeholder="Добавить заметку" value="${esc(dr.note)}"></label>`;
     if (dr.type === 'transfer') {
       h += `<label class="l">Быстро</label><div class="chips"><button type="button" class="chip" data-preset="cash">${ic('cash')} Снял(а) наличные</button><button type="button" class="chip" data-preset="joint">${ic('bank')} В общий баланс</button><button type="button" class="chip" data-preset="settle">${ic('swap')} Вернул(а) долг</button></div>
       <label class="l">Откуда</label>${walletChips('from', dr.from)}<div style="height:8px"></div>${methodChips('fromMethod', dr.fromMethod)}${accountPick(s,dr,'fromAccountId',dr.from)}
       <label class="l">Куда</label>${walletChips('to', dr.to)}<div style="height:8px"></div>${methodChips('toMethod', dr.toMethod)}${accountPick(s,dr,'toAccountId',dr.to)}
-      <div class="preview">Перевод в «Общий баланс» — пополнение, а не расход. Между вашими кошельками — взаиморасчёт, он гасит долг.</div>${date}${note}`;
+      <div class="preview">Перевод в «Общий баланс» — пополнение, а не расход. Между вашими кошельками — взаиморасчёт, он гасит долг.</div>${note}`;
     } else {
       // Сверху только то, что меняется почти в каждой операции; остальное — в «Деталях» со сводкой в одну строку.
       const expense = dr.type === 'expense', shared = expense && dr.scope === 'shared';
-      const selector = (title, value, controls) => `<details class="choose-category">
-        <summary><span>${title}</span><b>${esc(value)}</b>${ic('right')}</summary>
+      const selector = (title, value, controls) => `<details class="choose-category" name="entry-choice">
+        <summary>${ic(title === 'Покупка' ? (dr.scope === 'shared' ? 'users' : 'user') : (dr.method === 'cash' ? 'cash' : 'card'))}<span>${title}</span><b>${esc(value)}</b>${ic('right')}</summary>
         <div class="pay-options">${controls}</div></details>`;
       const source = expense ? (shared ? dr.paidFrom : dr.person) : dr.wallet;
       const selected = s.accounts.find(x => x.id === dr.accountId);
@@ -137,10 +133,10 @@ export default {
           <details class="ratios"><summary>${dr.shareAuto ? 'По доходам за 3 месяца' : 'Другие пропорции'}</summary>
           <div class="chips"><button type="button" class="chip" data-share="60">60/40</button><button type="button" class="chip" data-share="70">70/30</button><button type="button" class="chip" data-share="income">По доходам за месяц</button></div></details></section>`;
       }
-      more += `${date}<label class="switch"><span>Скрыть детали от партнёра<br><span class="muted sm">Будет видна только сумма</span></span><input type="checkbox" id="f-hidden" ${dr.hidden ? 'checked' : ''}></label>`;
+      more += `<label class="switch"><span>Скрыть детали от партнёра<br><span class="muted sm">Будет видна только сумма</span></span><input type="checkbox" id="f-hidden" ${dr.hidden ? 'checked' : ''}></label>`;
       if (dr.hidden) more += revealBlock(dr);
       more += tplBlock(dr);
-      h += `${note}<details class="fmore" id="f-more" ${moreOpen ? 'open' : ''}><summary><span class="fm-t">Детали</span><span class="fm-s" id="f-dsum">${esc(detailsSummary(dr))}</span>${ic('right')}</summary><div class="fm-b">${more}</div></details>`;
+      h += `${note}<details class="fmore" id="f-more" ${moreOpen ? 'open' : ''}><summary><span class="fm-t">Доступ и шаблоны</span><span class="fm-s" id="f-dsum">${esc(detailsSummary(dr))}</span>${ic('right')}</summary><div class="fm-b">${more}</div></details>`;
     }
     return h + renderTools(dr,s) + `<div class="savebar"><button class="primary" id="f-save">${dr.editId ? 'Сохранить изменения' : ({ expense: 'Добавить расход', income: 'Добавить доход', transfer: 'Перевести' })[dr.type]}</button></div></div>`;
   },
@@ -226,6 +222,7 @@ export default {
       tplOpen = false; error = '';
       a.toast(`Шаблон «${title}» сохранён`);
     };
+    $('#f-note').oninput = readForm;
     const amt = $('#f-amount'); if (amt) amt.oninput = () => {
       if (error) {
         error = ''; $('#f-error', root)?.remove();
@@ -234,7 +231,8 @@ export default {
       updatePreview();
     };
     const mo = $('#f-more', root); if (mo) mo.ontoggle = () => { moreOpen = mo.open; };
-    const dt = $('#f-date', root); if (dt) dt.onchange = updatePreview;
+    const dt = $('#f-date', root);
+    dt.onchange = () => { if (!dt.value) dt.value = todayStr(); updatePreview(); };
     if (wantFocus && amt && !draft.editId && !draft.amount) amt.focus({ preventScroll: true });
     if (error) {
       const field = !parseMoney(draft.amount) ? amt : $('#f-error', root);

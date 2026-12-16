@@ -2,37 +2,58 @@ import { ic, av, esc, nameOf, $ } from '../core.js';
 import { load as loadInbox, unreadCount } from '../lib/inbox.js';
 
 // Группы меню: [заголовок, цвет плиток, [маршрут, иконка, название, описание]…]
-const GROUPS = [
-  ['Финансы', 'var(--accent)', [
-    ['manage', 'swap', 'Управление балансом', 'Сверка, сброс, очистка и корзина'],
-    ['accounts', 'card', 'Счета и кошельки', 'Остатки и переводы между счетами'],
-    ['forecast', 'calendar', 'До зарплаты', 'Лимит на день и прогноз покупок'],
-    ['imports', 'upload', 'Импорт операций', 'Загрузка банковской выписки'],
-    ['historyLog', 'list', 'История изменений', 'Кто добавил, изменил или удалил операции'],
+const planGroups = [
+  ['На месяц', 'var(--accent)', [
+    ['forecast', 'chart', 'Прогноз до зарплаты', 'Доступно на день и ближайшие списания'],
+    ['budgets', 'gauge', 'Бюджеты', 'Лимиты и остатки по категориям'],
+    ['calendar', 'calendar', 'Календарь платежей', 'Предстоящие списания и подписки'],
+    ['recurring', 'refresh', 'Регулярные платежи', 'График доходов и расходов'],
+  ]],
+  ['Вместе', 'var(--accent)', [
+    ['goals', 'target', 'Цели', 'Отложенные деньги и сроки'],
+    ['pair', 'users', 'Планы для двоих', 'Покупки, лимиты и согласования'],
+    ['date', 'heart', 'Финансовое свидание', 'Еженедельное обсуждение финансов'],
+    ['challenges', 'flame', 'Челленджи', 'Совместные привычки и накопления'],
+  ]],
+  ['Отчёты', 'var(--accent)', [
+    ['stats', 'chart', 'Итоги', 'Доходы, расходы и категории'],
     ['insights', 'chart', 'Анализ расходов', 'Сравнение месяцев и годовой отчёт'],
-  ]],
-  ['Вместе', 'var(--max)', [
-    ['pair', 'users', 'Планы для двоих', 'Покупки, голоса, лимиты и согласования'],
-    ['date', 'heart', 'Финансовое свидание', 'Раз в неделю: итоги и вопросы друг другу'],
-    ['wrapped', 'sparkle', 'Итоги месяца', 'История вашего месяца в карточках'],
-    ['challenges', 'flame', 'Челленджи', 'Копим и экономим вместе'],
-    ['templates', 'qbolt', 'Быстрые шаблоны', 'Частые траты в одно касание'],
-  ]],
-  ['Планы', 'var(--joint)', [
-    ['savings', 'bank', 'Накопления', 'Наличные, карты, счета и вклады'],
-    ['budgets', 'gauge', 'Бюджеты', 'Лимиты на категории'],
-    ['goals', 'target', 'Цели', 'Копим вместе'],
-    ['recurring', 'refresh', 'Регулярные платежи', 'Аренда, подписки, зарплата'],
-    ['calendar', 'calendar', 'Календарь платежей', 'Что спишется в ближайшие дни'],
-  ]],
-  ['Приложение', 'var(--dinara)', [
-    ['inbox', 'bell', 'Что нового', 'Действия партнёра и напоминания'],
-    ['settings', 'bulb', 'Настройки', 'Тема, валюта, категории, автоблокировка'],
-    ['sync', 'cloud', 'Синхронизация', 'Общие данные на двух телефонах'],
-    ['notifications', 'bell', 'Уведомления', 'Напоминания и новости от партнёра'],
-    ['data', 'download', 'Данные', 'Резервная копия, экспорт'],
+    ['wrapped', 'sparkle', 'Итоги месяца в карточках', 'История вашего месяца'],
   ]],
 ];
+
+const GROUPS = [
+  ['Приложение', 'var(--accent)', [
+    ['settings', 'bulb', 'Вид и настройки', 'Тема, валюта, категории и автоблокировка'],
+    ['notifications', 'bell', 'Уведомления', 'Напоминания и новости от партнёра'],
+    ['inbox', 'bell', 'Что нового', 'Действия партнёра и напоминания'],
+  ]],
+  ['Подключение и данные', 'var(--accent)', [
+    ['sync', 'cloud', 'Синхронизация', 'Общие данные на двух телефонах'],
+    ['data', 'download', 'Копии и экспорт', 'Резервная копия и выгрузка операций'],
+  ]],
+];
+function groupsHtml(groups, counts) {
+  return groups.map(([title, color, items]) => `<section class="hub-group">
+    <h2>${title}</h2>
+    <div class="list">${items.map(([route, icon, name, description]) => `<button class="tx" data-go="${route}">
+      <span class="tile" style="--h:${color}">${ic(icon)}</span>
+      <span class="mid"><b>${name}</b><span class="sub">${description}</span></span>
+      ${counts[route] ? `<span class="mcount">${counts[route]}</span>` : ''}
+      <span class="muted">${ic('right')}</span>
+    </button>`).join('')}</div>
+  </section>`).join('');
+}
+
+export const plans = {
+  render(s) {
+    const pair = s.pairPlans.filter(x => x.kind === 'approval' && x.status === 'waiting' && x.author !== s.viewer).length;
+    return `<div class="top section-title"><h1>Планы</h1></div><div class="hub">${groupsHtml(planGroups, {pair})}</div>`;
+  },
+  bind(root, s, a) {
+    root.querySelectorAll('[data-go]').forEach(button => { button.onclick = () => a.go(button.dataset.go); });
+  },
+};
 
 export default {
   render(s) {
@@ -41,11 +62,11 @@ export default {
       manage: s.requests.filter(x => x.author !== s.viewer).length,
       pair: s.pairPlans.filter(x => x.kind === 'approval' && x.status === 'waiting' && x.author !== s.viewer).length,
     };
-    return `<div class="top"><h1>Ещё</h1></div><div class="stack">
+    return `<div class="top sub"><button class="back" data-back aria-label="Назад">${ic('left')}</button><h1>Настройки приложения</h1></div><div class="hub">
     <button class="card profile-row" data-go="profile"><span class="row" style="justify-content:flex-start;gap:12px">${av(s.viewer)}<span style="text-align:left"><b>${esc(nameOf(s.viewer))}</b><br><span class="muted sm">Мой профиль</span></span></span><span class="muted">${ic('right')}</span></button>
-    ${GROUPS.map(([h, color, items]) => `<h2 style="margin-bottom:0">${h}</h2><div class="list">${items.map(([r, i, t, d]) => `<button class="tx" data-go="${r}"><span class="tile" style="--h:${color}">${ic(i)}</span><div class="mid"><b>${t}</b><div class="sub">${d}</div></div>${counts[r] ? `<span class="mcount" aria-label="Непрочитанных: ${counts[r]}">${counts[r]}</span>` : ''}<span class="muted">${ic('right')}</span></button>`).join('')}</div>`).join('')}
+    ${groupsHtml(GROUPS, counts)}
     <button class="ghost" data-switch>${ic('swap')} Войти как ${esc(nameOf(s.viewer === 'max' ? 'dinara' : 'max'))}</button>
-    <p class="muted sm" style="text-align:center">Версия 0.4 · данные хранятся на этом телефоне</p></div>`;
+    </div>`;
   },
   bind(root, s, a) {
     root.querySelectorAll('[data-go]').forEach((b) => (b.onclick = () => a.go(b.dataset.go)));

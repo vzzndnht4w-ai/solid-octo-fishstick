@@ -1,4 +1,4 @@
-const CACHE = 'we-money-v9';
+const CACHE = 'we-money-v10';
 // Все локальные ресурсы нужны уже при первом запуске без сети. Список проверяет test/cache.test.mjs.
 const ASSETS = [
   './', 'index.html', 'manifest.webmanifest',
@@ -7,7 +7,7 @@ const ASSETS = [
   'css/inbox.css', 'css/input.css', 'css/insights.css',
   'css/manage.css', 'css/notify.css', 'css/pair.css',
   'css/plan.css', 'css/play.css', 'css/polish.css',
-  'css/refine.css', 'css/savings.css', 'css/scan.css',
+  'css/refine.css', 'css/redesign.css', 'css/savings.css', 'css/scan.css',
   'css/settings.css', 'css/together.css', 'css/tools.css',
   'css/workspace.css', 'icons.js', 'icons/apple-touch-icon.png',
   'icons/icon-192.png', 'icons/icon-512.png', 'ledger.js',

@@ -15,7 +15,7 @@ import home from './screens/home.js';
 import feed, { txView } from './screens/feed.js';
 import stats from './screens/stats.js';
 import add, { startEdit, startWith, reset as resetDraft, isEditing } from './screens/add.js';
-import more from './screens/more.js';
+import more, { plans } from './screens/more.js';
 import settings from './screens/settings.js';
 import budgets from './screens/budgets.js';
 import goals from './screens/goals.js';
@@ -47,8 +47,14 @@ import { initBadges } from './lib/badges.js';
 import { parseQuickLink, findTemplate, isSecret } from './lib/tools.js';
 import { quickAdd } from './lib/tools-ui.js';
 
-const SCREENS = { historyLog, imports, insights, pair, forecast, accounts, manage, home, feed, stats, add, more, settings, budgets, goals, recurring, data, profile, sync: syncScreen, date: dateScreen, challenges, wrapped, templates, calendar, inbox, notifications, savings, scan };
-const TAB_OF = { historyLog: 'more', imports: 'more', insights: 'more', pair: 'more', forecast: 'more', accounts: 'more', manage: 'more', settings: 'more', budgets: 'more', goals: 'more', recurring: 'more', data: 'more', profile: 'more', sync: 'more', date: 'more', challenges: 'more', wrapped: 'more', templates: 'more', calendar: 'more', inbox: 'more', notifications: 'more', savings: 'more', scan: 'add' };
+const SCREENS = { plans, historyLog, imports, insights, pair, forecast, accounts, manage, home, feed, stats, add, more, settings, budgets, goals, recurring, data, profile, sync: syncScreen, date: dateScreen, challenges, wrapped, templates, calendar, inbox, notifications, savings, scan };
+const TAB_OF = {
+  historyLog: 'feed', imports: 'feed', templates: 'feed',
+  savings: 'accounts', manage: 'accounts',
+  insights: 'plans', stats: 'plans', pair: 'plans', forecast: 'plans', budgets: 'plans',
+  goals: 'plans', recurring: 'plans', date: 'plans', challenges: 'plans', wrapped: 'plans', calendar: 'plans',
+  scan: 'add',
+};
 const view = $('#view'), nav = $('#tabs'), sheet = $('#sheet'), toastEl = $('#toast');
 
 let route = 'home';
@@ -118,7 +124,7 @@ const api = {
     if (!opts.back) history.push(route);
     route = r; render(); window.scrollTo(0, 0);
   },
-  back() { SCREENS[route]?.leave?.(); route = history.pop() || 'more'; render(); window.scrollTo(0, 0); },
+  back() { SCREENS[route]?.leave?.(); route = history.pop() || TAB_OF[route] || 'home'; render(); window.scrollTo(0, 0); },
   editTx(t) { startEdit(t, store.get()); route = 'add'; render(); window.scrollTo(0, 0); },
   openTx: (id, deleting = false) => { confirmDel = deleting; openSheet(id); },
   toast,
@@ -214,8 +220,15 @@ function renderNav() {
   const tab = TAB_OF[route] || route;
   if (!$('.dock', nav)) {   // меню строится один раз, дальше только переезжает индикатор
     const b = (t, i, l) => `<button data-tab="${t}" aria-label="${l}">${ic(i)}<span>${l}</span></button>`;
-    nav.innerHTML = `<div class="dock">${b('home', 'home', 'Главная')}${b('feed', 'list', 'Лента')}<button class="plus" data-tab="add" aria-label="Добавить операцию">${ic('plus')}</button>${b('stats', 'chart', 'Итоги')}${b('more', 'more', 'Ещё')}</div>`;
-    $$('[data-tab]', nav).forEach((el) => (el.onclick = () => { history = []; api.go(el.dataset.tab); }));
+    nav.innerHTML = `<div class="dock"><div class="nav-brand" aria-hidden="true">Мы</div>
+      ${b('home', 'home', 'Главная')}${b('feed', 'list', 'Операции')}
+      <button class="plus" data-tab="add" aria-label="Добавить операцию">${ic('plus')}<span>Добавить</span></button>
+      ${b('accounts', 'card', 'Счета')}${b('plans', 'calendar', 'Планы')}
+      <button class="nav-settings" data-tab="more" aria-label="Настройки приложения">${ic('more')}<span>Настройки</span></button></div>`;
+    $$('[data-tab]', nav).forEach((el) => (el.onclick = () => {
+      if (el.dataset.tab !== 'add' && el.dataset.tab !== 'more') history = [];
+      if (el.dataset.tab !== route) api.go(el.dataset.tab);
+    }));
   }
   $$('[data-tab]', nav).forEach((el) => {
     const on = el.dataset.tab === tab;
@@ -227,6 +240,7 @@ function renderNav() {
 function render() {
   const s = store.get();
   const fk = document.activeElement?.dataset?.fk;   // чтобы фокус не терялся при перерисовке
+  delete view.dataset.route;
   nav.hidden = route === 'add' || !s.settings.onboarded || !s.viewer || locked;
   if (!s.settings.onboarded && route === 'sync' && sync.peekPendingInvite() && !locked) {
     view.innerHTML = syncScreen.render(s, api);
@@ -243,7 +257,13 @@ function render() {
   if (!s.viewer) return renderWho();
   const screen = SCREENS[route] || SCREENS.home;
   renderNav();
+  view.dataset.route = route;
   view.innerHTML = screen.render(s, api);
+  if (['home','feed','accounts','plans'].includes(route)) {
+    const settingsButton = `<button class="section-settings" type="button" aria-label="Настройки приложения" data-settings-hub>${ic('more')}</button>`;
+    (route === 'home' ? $('.topr', view) : $('.top', view))?.insertAdjacentHTML('beforeend', settingsButton);
+    $('[data-settings-hub]', view)?.addEventListener('click', () => api.go('more'));
+  }
   if (!view.querySelector('h1')) view.insertAdjacentHTML('afterbegin', `<h1 class="sr-only">${({ home: 'Главная', feed: 'Лента операций', stats: 'Итоги' })[route] || 'Мы'}</h1>`);
   if (shownRoute !== route) {   // анимация появления — только при переходе на другой экран, не при перерисовке
     const title = view.querySelector('h1');

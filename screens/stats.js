@@ -1,5 +1,5 @@
 import { stats, spendByMethod, inMonth, other } from '../ledger.js';
-import { ic, esc, av, tile, catOf, money as fm, moneyR as fmR, monthSwitch, MONTHS, monthLabel, $, $$ } from '../core.js';
+import { subHeader, ic, esc, av, tile, catOf, money as fm, moneyR as fmR, monthSwitch, MONTHS, monthLabel, $, $$ } from '../core.js';
 import { monthlySeries, potSeries, categoryTotals, dailyAverage, forecast, elapsedDays, compactMoney, niceScale } from '../lib/analytics.js';
 import { setFilter, resetFilter } from './feed.js';
 
@@ -85,7 +85,7 @@ export default {
     const seg = (key, opts) => `<div class="seg" role="group">${opts.map(([v, l]) => `<button data-pick="${key}" data-v="${v}" class="${pick[key] === v ? 'on' : ''}" aria-pressed="${pick[key] === v}">${esc(l)}</button>`).join('')}</div>`;
     const catRows = cats.length ? cats.map(([k, v]) => { const [, h] = catOf(k); return `<button class="cat catbtn" style="--h:${h}" data-cat="${esc(k)}" aria-label="${esc(k)}, ${fm(v)}. Открыть операции">${tile(k)}<div class="g"><div class="row"><b style="font-weight:600">${esc(k)}</b><b>${fm(v)}</b></div><div class="bar"><i style="width:${(v / top) * 100}%"></i></div></div><span class="muted chev">${ic('right')}</span></button>`; }).join('') : '<div class="muted" style="text-align:center;padding:12px">Расходов пока нет</div>';
 
-    return `${monthSwitch(a.month)}<div class="stack">
+    return `${subHeader('Итоги')}${monthSwitch(a.month)}<div class="stack">
       <button class="ghost" data-insights>Анализ расходов и отчёт за год ${ic('right')}</button>
       <div class="row sm muted" style="padding:0 6px"><span>${av('max', 'sm')} ${esc(a.name('max'))}</span><span>${esc(a.name('dinara'))} ${av('dinara', 'sm')}</span></div>
       <div class="card cmp3">${cmp('Заработали', 'earned')}${cmp('Личные траты', 'personal')}${cmp('Доля в общих тратах', 'sharedShare')}</div>${pace}</div>

@@ -184,7 +184,14 @@ export default {
     const groups = Object.entries(GROUPS).map(([k, [label, opts]]) => `<div class="fgroup"><span class="flab">${label}</span><div class="fchips" role="group" aria-label="${label}">${opts().map(([v, l]) => `<button class="fchip ${filter[k] === v ? 'on' : ''} ${k === 'who' && v !== 'all' ? v : ''}" data-f="${k}" data-v="${v}" aria-pressed="${filter[k] === v}">${esc(l)}</button>`).join('')}</div></div>`).join('');
     const nAct = ['type', 'who', 'scope', 'method'].filter((k) => filter[k] !== 'all').length;
     const extra = `<button class="fchip ${fopen || nAct ? 'on' : ''}" data-fx="open" aria-expanded="${fopen}">Фильтры${nAct ? ` · ${nAct}` : ''}</button>${filter.cat ? `<button class="fchip on" data-fx="cat" aria-label="Убрать категорию ${esc(filter.cat)}">${esc(filter.cat)} ${ic('x')}</button>` : ''}<button class="fchip ${filter.allTime ? 'on' : ''}" data-fx="all" aria-pressed="${filter.allTime}">Все месяцы</button>${isActive(filter) || filter.allTime ? '<button class="lnk" data-fx="reset">Сбросить</button>' : ''}`;
-    return `${filter.allTime ? '<div class="top"><h1>Лента</h1></div>' : monthSwitch(a.month)}
+    return `<div class="top section-title"><h1>Операции</h1></div>
+      <div class="feed-controls">${filter.allTime ? '<span class="muted">Вся история</span>' : monthSwitch(a.month)}
+      <details class="feed-tools"><summary>Инструменты</summary>
+        <button data-feed-go="imports">Импорт выписки</button>
+        <button data-feed-go="templates">Шаблоны</button>
+        <button data-feed-go="historyLog">История изменений</button>
+        <button data-feed-go="data">Экспорт и копии</button>
+      </details></div>
       <div class="fbar"><label class="fsearch">${ic('search')}<input type="search" id="fq" placeholder="Заметка, категория, сумма" value="${esc(filter.q)}" autocomplete="off" enterkeyhint="search" aria-label="Поиск по операциям"></label>
       <div class="fchips fextra">${extra}</div>${fopen ? `<div class="fgroups">${groups}</div>` : ''}</div>
       <div class="batch-actions">
@@ -198,6 +205,7 @@ export default {
   },
   bind(root, s, a) {
     const res = $('#fres', root);
+    $$('[data-feed-go]', root).forEach(button => { button.onclick = () => a.go(button.dataset.feedGo); });
     $('#batch-toggle',root).onclick = ()=>{ selection = selection ? null : new Set(); a.render(); };
     if (selection) {
       $('#batch-all',root).onclick = ()=>{ $$('[data-id]',res).forEach(b=>selection.add(b.dataset.id)); a.render(); };

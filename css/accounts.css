@@ -15,3 +15,32 @@
 .account-form select,.account-form input,.ac-pick select{margin-top:4px}
 .account-form .ac-check{display:flex;align-items:center;gap:8px;min-height:44px}
 .account-form .ac-check input{width:20px;height:20px;margin:0}
+
+/* Сводка и кошельки на основном экране счетов */
+.ac-page{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.ac-page .top{gap:8px;flex-wrap:wrap;margin-bottom:20px}
+.ac-page .top .linkbtn{min-height:44px;font-weight:550}
+.ac-summary{padding-bottom:20px}
+.ac-summary>span,.ac-summary p,.ac-reserve,.ac-unassigned,.ac-guide{color:var(--muted);font-size:var(--t-sm)}
+.ac-summary strong{display:block;font-size:clamp(30px,9vw,42px);line-height:1.2;font-weight:550;letter-spacing:-.03em;margin:4px 0 20px}
+.ac-shortcuts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));background:var(--surface2);border-radius:var(--r-md);padding:14px 0}
+.ac-shortcuts button{background:none;border:none;text-align:left;padding:0 14px;min-height:48px;display:flex;flex-direction:column;justify-content:space-between;gap:6px;min-width:0;overflow-wrap:anywhere}
+.ac-shortcuts button+button{border-left:1px solid var(--line)}
+.ac-shortcuts span{display:flex;align-items:center;justify-content:space-between;width:100%;font-size:var(--t-sm);color:var(--accent)}
+.ac-shortcuts .i{font-size:15px;flex:none}
+.ac-shortcuts b{font-weight:550;color:var(--ink);font-size:var(--t-md);max-width:100%}
+.ac-summary p,.ac-reserve{margin:8px 0 0;font-size:13px}
+.ac-wallet,.ac-guide{border-top:1px solid var(--line)}
+.ac-wallet{padding:18px 0}
+.ac-wallet h2{display:flex;align-items:baseline;justify-content:space-between;gap:4px 12px;margin:0;font-size:var(--t-lg);font-weight:550}
+.ac-wallet h2 b{font-weight:550;margin-left:auto}
+.ac-wallet .ac-row{padding:12px 0 4px;border:0}
+.ac-unassigned{margin-top:8px;display:flex;gap:4px 16px;flex-wrap:wrap}
+.ac-unassigned b{font-weight:500}
+.ac-guide summary{padding:16px 0;cursor:pointer}
+.ac-guide p{margin:0 0 12px}
+@media(max-width:360px){
+  .ac-shortcuts button{padding-inline:10px}
+  .ac-shortcuts span{font-size:13px}
+  .ac-shortcuts b{font-size:14px}
+}
