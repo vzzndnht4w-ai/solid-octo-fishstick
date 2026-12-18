@@ -1,5 +1,6 @@
 // Только данные авторизованного журнала. Этот экран не связывается со старым хранилищем.
 import { parseMoney } from '../ledger.js';
+import { createWalletBalanceScreen, isBalanceWallet } from './secureWalletBalances.js';
 const KINDS = Object.freeze({cash:'Наличные', card:'Карта', other:'Другой счёт'});
 const esc = v => String(v ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
 const integers = new Intl.NumberFormat('ru-RU');
@@ -48,23 +49,39 @@ export function entryRequest(params, choice, current) {
 export function createWalletScreen({root, rpc, render, today, userId, canShare}) {
   let wallets = null, transfers = null, pendingTransfer = null;
   const focus = selector => root.querySelector(selector)?.focus();
+  async function refreshWallets() {
+    wallets = null;
+    wallets = await fetchWallets(rpc, userId());
+  }
+  function showWallets(notice = '') {
+    dashboard(notice);
+    focus(notice ? '[role=status]' : '#sa-wallets-title');
+  }
+  const balance = createWalletBalanceScreen({
+    root,rpc,render,formatBalance:walletBalance,userId,wallets:() => wallets ?? [],refresh:refreshWallets,showWallets,
+  });
 
   function row(w) {
     const own = w.owner === userId(), kind = KINDS[w.kind] || 'Счёт';
     const meta = `${w.scope === 'shared' ? 'Общий' : 'Личный'} · ${kind}${own ? '' : ' · Партнёр'}`;
+    const adjust = w.opening_available ? 'Задать начальный остаток' : 'Сверить остаток';
+    const balanceAction = isBalanceWallet(w,userId()) ? `<button data-act="wallet-balance-${w.opening_available ? 'opening' : 'reconcile'}" data-id="${esc(w.id)}" aria-label="${adjust}: ${esc(w.name)}">${adjust}</button>` : '';
     return `<article><div class="sa-row"><b>${esc(w.name)}</b><b>${walletBalance(w.balance)}</b></div>
       <small>${meta}</small>${own ? `<div class="sa-row">${w.archived_at ? `<button data-act="wallet-unarchive" data-id="${esc(w.id)}" aria-label="Из архива: ${esc(w.name)}">Из архива</button>`
         : `<button data-act="wallet-edit" data-id="${esc(w.id)}" aria-label="Изменить счёт: ${esc(w.name)}">Изменить</button>
-          <button data-act="wallet-archive" data-id="${esc(w.id)}" aria-label="В архив: ${esc(w.name)}">В архив</button>`}</div>` : ''}</article>`;
+          ${balanceAction}<button data-act="wallet-archive" data-id="${esc(w.id)}" aria-label="В архив: ${esc(w.name)}">В архив</button>`}</div>` : ''}</article>`;
   }
   function dashboard(notice = '') {
     const active = wallets?.filter(w => !w.archived_at) ?? [];
     const archived = wallets?.filter(w => w.archived_at) ?? [];
+    const hasAdjustments = wallets?.some(w => w.scope === 'personal' && w.owner === userId() && typeof w.opening_available === 'boolean');
     const section = (title, items, empty) => `<section><h2>${title}</h2>${items.map(row).join('') || `<p>${empty}</p>`}</section>`;
     render(`<section aria-labelledby="sa-wallets-title"><div class="sa-row">
       <h2 id="sa-wallets-title" tabindex="-1">Счета и кошельки</h2><button data-act="wallet-refresh">Обновить</button></div>
-      <p>Остаток учитывает операции по счёту и переводы между счетами.</p>
-      ${wallets ? '<button data-main data-act="wallet-new">Добавить счёт</button><button data-act="wallet-transfers">Переводы между счетами</button>' : ''}</section>
+      <p>Остаток учитывает операции по счёту, переводы и корректировки.</p>
+      ${wallets ? '<button data-main data-act="wallet-new">Добавить счёт</button><button data-act="wallet-transfers">Переводы между счетами</button>' : ''}
+      ${hasAdjustments ? '<button data-act="wallet-balance-history">Корректировки остатков</button>' : ''}
+      ${balance.hasPending() ? '<button data-act="wallet-balance-resume">Продолжить запись остатка</button>' : ''}</section>
       ${wallets ? section('Личные счета', active.filter(w => w.scope === 'personal'), 'Личных счетов пока нет.') +
         section('Общие счета', active.filter(w => w.scope === 'shared'), canShare() ? 'Общих счетов пока нет.' : 'Сначала создайте пару во вкладке «Общие».') +
         (archived.length ? section('Архив счетов', archived, '') : '') : ''}`, notice);
@@ -72,9 +89,8 @@ export function createWalletScreen({root, rpc, render, today, userId, canShare})
   async function load(notice = '') {
     wallets = null;
     dashboard('Загружаем счета…');
-    wallets = await fetchWallets(rpc, userId());
-    dashboard(notice);
-    focus(notice ? '[role=status]' : '#sa-wallets-title');
+    await refreshWallets();
+    showWallets(notice);
   }
   function editor(wallet) {
     const shared = canShare();
@@ -192,7 +208,8 @@ export function createWalletScreen({root, rpc, render, today, userId, canShare})
   }
   async function action(act, id) {
     if (act === 'wallets' || act === 'wallet-refresh') return load();
-    if (act === 'wallet-cancel') { dashboard(); focus('#sa-wallets-title'); return; }
+    if (act === 'wallet-cancel') return showWallets();
+    if (act.startsWith('wallet-balance-')) return balance.action(act,id);
     if (act === 'wallet-transfers') return loadTransfers();
     if (act === 'wallet-transfer-resume' && pendingTransfer) return transferEditor(pendingTransfer.scope);
     if (act === 'wallet-transfer-new' && transfers && transferWallets(id).length >= 2) return transferEditor(id);
@@ -221,5 +238,6 @@ export function createWalletScreen({root, rpc, render, today, userId, canShare})
     });
     await load('Счёт сохранён.');
   }
-  return {action, save, transfer, reset: () => { wallets = transfers = pendingTransfer = null; }};
+  return {action, save, transfer, reviewBalance:balance.review, commitBalance:balance.commit,
+    reset: () => { wallets = transfers = pendingTransfer = null; balance.reset(); }};
 }

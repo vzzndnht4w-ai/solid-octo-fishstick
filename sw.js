@@ -1,8 +1,8 @@
-const CACHE = 'we-money-v16';
+const CACHE = 'we-money-v17';
 // Все локальные ресурсы нужны уже при первом запуске без сети. Список проверяет test/cache.test.mjs.
 const ASSETS = [
   './', 'index.html', 'manifest.webmanifest',
-  'app.js', 'start.js', 'lib/auth.js', 'screens/secureAccounts.js', 'screens/secureWallets.js', 'css/secure-accounts.css', 'core.js', 'css/accounts.css',
+  'app.js', 'start.js', 'lib/auth.js', 'screens/secureAccounts.js', 'screens/secureWallets.js', 'screens/secureWalletBalances.js', 'css/secure-accounts.css', 'core.js', 'css/accounts.css',
   'css/add.css', 'css/forecast.css', 'css/home-refresh.css',
   'css/inbox.css', 'css/input.css', 'css/insights.css',
   'css/manage.css', 'css/notify.css', 'css/pair.css',

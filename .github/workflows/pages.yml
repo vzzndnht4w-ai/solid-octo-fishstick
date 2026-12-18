@@ -31,9 +31,15 @@ jobs:
       - run: python test/phone-registration-browser.py
       - run: python test/secure-wallets-browser.py
       - run: python test/secure-transfers-browser.py
+      - run: python test/secure-wallet-balances-browser.py
+  database-concurrency:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: PATH="/usr/lib/postgresql/16/bin:$PATH" python3 test/wallet-adjustments-concurrency.py
   deploy:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    needs: [test, browser]
+    needs: [test, browser, database-concurrency]
     permissions:
       contents: read
       pages: write

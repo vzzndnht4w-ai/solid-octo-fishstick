@@ -11,6 +11,7 @@ const sql = readFileSync(new URL('../docs/accounts-auth.sql', import.meta.url),'
 const upgrade = readFileSync(new URL('../docs/accounts-auth-phone.sql', import.meta.url),'utf8');
 const walletsUpgrade = readFileSync(new URL('../docs/accounts-auth-wallets.sql',import.meta.url),'utf8');
 const transfersUpgrade = readFileSync(new URL('../docs/accounts-auth-transfers.sql',import.meta.url),'utf8');
+const adjustmentsUpgrade = readFileSync(new URL('../docs/accounts-auth-adjustments.sql',import.meta.url),'utf8');
 await db.exec(`create role authenticated; create role anon; create schema auth;
 create table auth.users(id uuid primary key, email text, email_confirmed_at timestamptz,
   phone text, phone_confirmed_at timestamptz, is_anonymous boolean not null default false);
@@ -283,7 +284,10 @@ await login(1);
 const pocket = await wallet('personal','Сейф','cash');
 const walletLedger = await rpc('wallet_list');
 const existingLedger = await rpc('entry_list');
-await db.exec('reset role');await db.exec(transfersUpgrade);await db.exec(transfersUpgrade);
+await db.exec('reset role');
+await assert.rejects(db.exec(adjustmentsUpgrade),/Сначала установите SQL переводов/);
+await db.exec('rollback');
+await db.exec(transfersUpgrade);await db.exec(transfersUpgrade);
 await login(1);
 assert.deepEqual(await rpc('wallet_list'),walletLedger);
 assert.deepEqual(await rpc('entry_list'),existingLedger);
@@ -403,5 +407,138 @@ await login(3);
 await exact(newWallet.id,-95);
 await exact(destination.id,95);
 assert.deepEqual(await rpc('transfer_list'),[pairMovement]);
+
+// Adjustment upgrade: existing values survive, and only newly created empty personal accounts can open.
+await login(1);
+const oldEmpty = await wallet('personal','Старый пустой счёт');
+const beforeAdjustmentWallets = await rpc('wallet_list');
+const beforeAdjustmentEntries = await rpc('entry_list');
+const beforeAdjustmentTransfers = await rpc('transfer_list');
+await db.exec('reset role');await db.exec(adjustmentsUpgrade);await db.exec(adjustmentsUpgrade);
+await login(1);
+assert.deepEqual(await rpc('wallet_list'),beforeAdjustmentWallets.map(w=>({...w,opening_available:false})));
+assert.deepEqual(await rpc('wallet_adjustments'),[]);
+const adjust = (wid,kind,expected,target,id=randomUUID(),title='Тест сверки') =>
+  rpc('wallet_adjust',[id,wid,kind,expected,target,title]);
+const fresh = await wallet('personal','Новые наличные','cash');
+assert.equal((await walletFrom(fresh.id)).opening_available,true);
+assert.equal((await walletFrom(oldEmpty.id)).opening_available,false);
+await assert.rejects(adjust(oldEmpty.id,'opening','0','10'),{code:'PT409'});
+await assert.rejects(adjust(sharedWallet.id,'reconcile','61','82'),{code:'42501'});
+await assert.rejects(adjust(randomUUID(),'reconcile','0','82'),{code:'42501'});
+await assert.rejects(adjust(fresh.id,'opening','1','10'),{code:'22023'});
+await assert.rejects(adjust(fresh.id,'move','0','10'),{code:'22023'});
+await assert.rejects(adjust(fresh.id,'reconcile','0','10',null),{code:'22023'});
+await assert.rejects(adjust(fresh.id,'reconcile','0','10',randomUUID(),'x'.repeat(151)),{code:'22023'});
+for (const value of ['+1','-0','01',' 1','1 ','1e2','1.0','١',null,'9'.repeat(31)]) {
+  await assert.rejects(adjust(fresh.id,'opening','0',value),{code:'22023'});
+  await assert.rejects(adjust(fresh.id,'reconcile',value,'0'),{code:'22023'});
+}
+await assert.rejects(db.exec('select * from we_private.wallet_guards'),{code:'42501'});
+await assert.rejects(db.exec('select * from we_private.wallet_adjustments'),{code:'42501'});
+await assert.rejects(db.exec("select we_private.wallet_touch('{}',false)"),{code:'42501'});
+
+const openingId = randomUUID();
+const openingEvent = await adjust(fresh.id,'opening','0','1300',openingId,' Наличные до журнала ');
+assert.equal(openingEvent.id,openingId);assert.equal(openingEvent.owner,fresh.owner);
+assert.equal(openingEvent.wallet_id,fresh.id);assert.equal(openingEvent.kind,'opening');
+assert.equal(openingEvent.expected,'0');assert.equal(openingEvent.target,'1300');
+assert.equal(openingEvent.amount,'1300');assert.equal(openingEvent.title,'Наличные до журнала');
+assert.ok(Number.isFinite(Date.parse(openingEvent.created_at)));
+assert.deepEqual(await adjust(fresh.id,'opening','0','1300',openingId,'Наличные до журнала'),openingEvent);
+await assert.rejects(adjust(fresh.id,'opening','0','1400',openingId),{code:'PT409'});
+await exact(fresh.id,1300);
+assert.equal((await walletFrom(fresh.id)).opening_available,false);
+assert.deepEqual(await rpc('entry_list'),beforeAdjustmentEntries);
+assert.deepEqual(await rpc('transfer_list'),beforeAdjustmentTransfers);
+
+const cashZero = await adjust(fresh.id,'reconcile','1300','0');
+assert.equal(cashZero.amount,'-1300');await exact(fresh.id,0);
+await assert.rejects(adjust(fresh.id,'opening','0','1'),{code:'PT409'});
+await archive(fresh.id);
+assert.deepEqual(await adjust(fresh.id,'opening','0','1300',openingId,'Наличные до журнала'),openingEvent);
+await assert.rejects(adjust(fresh.id,'reconcile','0','2'),{code:'42501'});
+await archive(fresh.id,false);
+const boundary = await wallet('personal','Точная граница');
+const maxAmount = '9'.repeat(30);
+const minAmount = '-'+maxAmount;
+assert.equal((await adjust(boundary.id,'opening','0',minAmount)).amount,minAmount);
+const bigEvent = await adjust(boundary.id,'reconcile',minAmount,maxAmount);
+assert.equal(bigEvent.amount,String(2n*BigInt(maxAmount)));
+assert.equal(bigEvent.amount.length,31);
+await exact(boundary.id,maxAmount);
+assert.equal((await adjust(boundary.id,'reconcile',maxAmount,minAmount)).amount,String(-2n*BigInt(maxAmount)));
+await exact(boundary.id,minAmount);
+const zero = await wallet('personal','Явный ноль');
+const zeroId = randomUUID();
+const zeroOpening = await adjust(zero.id,'opening','0','0',zeroId);
+assert.equal(zeroOpening.amount,'0');
+assert.deepEqual(await adjust(zero.id,'opening','0','0',zeroId),zeroOpening);
+await assert.rejects(adjust(zero.id,'opening','0','0'),{code:'PT409'});
+const blank = await wallet('personal','Не тронутый');
+await archive(blank.id);
+assert.equal((await walletFrom(blank.id)).opening_available,false);
+await archive(blank.id,false);
+assert.equal((await walletFrom(blank.id)).opening_available,true);
+
+// Normal and legacy writers, trash/restore, relink/unlink and both transfer legs refresh the guard.
+const tracked = await wallet('personal','Проверка старых клиентов');
+const reLinked = await wallet('personal','После перепривязки');
+const trackedEntry = await linked('personal',tracked.id,30,'income');
+assert.equal((await walletFrom(tracked.id)).opening_available,false);
+await assert.rejects(adjust(tracked.id,'reconcile','0','10'),{code:'PT409'});
+assert.equal((await save('personal',trackedEntry.id,40)).wallet_id,tracked.id);
+await assert.rejects(adjust(tracked.id,'reconcile','30','10'),{code:'PT409'});
+await rpc('entry_to_trash',[trackedEntry.id]);
+await assert.rejects(adjust(tracked.id,'reconcile','40','10'),{code:'PT409'});
+await assert.rejects(adjust(tracked.id,'opening','0','10'),{code:'PT409'});
+await rpc('entry_restore',[trackedEntry.id]);
+await assert.rejects(adjust(tracked.id,'reconcile','0','10'),{code:'PT409'});
+await linked('personal',reLinked.id,40,'income',trackedEntry.id);
+await assert.rejects(adjust(tracked.id,'reconcile','40','10'),{code:'PT409'});
+await assert.rejects(adjust(reLinked.id,'reconcile','0','10'),{code:'PT409'});
+await linked('personal',null,40,'income',trackedEntry.id);
+await exact(reLinked.id,0);
+await assert.rejects(adjust(reLinked.id,'opening','0','10'),{code:'PT409'});
+const legA = await wallet('personal','Перевод со счёта');
+const legB = await wallet('personal','Перевод на счёт');
+await move(legA.id,legB.id,25);
+assert.equal((await walletFrom(legA.id)).opening_available,false);
+assert.equal((await walletFrom(legB.id)).opening_available,false);
+await assert.rejects(adjust(legA.id,'reconcile','0','10'),{code:'PT409'});
+await assert.rejects(adjust(legB.id,'reconcile','0','10'),{code:'PT409'});
+await exact(legA.id,-25);await exact(legB.id,25);
+const afterActivity = await adjust(legB.id,'reconcile','25','-8');
+assert.equal(afterActivity.amount,'-33');await exact(legB.id,-8);
+assert.equal((await adjust(oldEmpty.id,'reconcile','0','7')).amount,'7');
+await assert.rejects(adjust(oldEmpty.id,'reconcile','0','21'),{code:'PT409'});
+
+// Rollback preserves both opening eligibility and this wallet's balance.
+await db.exec('begin');
+await adjust(blank.id,'opening','0','8');
+await exact(blank.id,8);
+await db.exec('rollback');
+await exact(blank.id,0);
+assert.equal((await walletFrom(blank.id)).opening_available,true);
+assert.ok((await rpc('wallet_adjustments')).some(a=>a.id===openingId));
+await login(6);
+assert.deepEqual(await rpc('wallet_adjustments'),[]);
+await assert.rejects(adjust(fresh.id,'opening','0','1300',openingId,'Наличные до журнала'),{code:'42501'});
+await login(5);
+await assert.rejects(rpc('wallet_adjustments'),{code:'42501'});
+await assert.rejects(adjust(fresh.id,'reconcile','0','2'),{code:'42501'});
+await db.exec('reset role; set role anon');
+await assert.rejects(rpc('wallet_adjustments'),{code:'42501'});
+await assert.rejects(adjust(fresh.id,'reconcile','0','2'),{code:'42501'});
+
+// Older transfer setup cannot replace the adjustment-aware balance view; new setup replays safely.
+await db.exec('reset role');
+await assert.rejects(db.exec(transfersUpgrade),/Корректировки остатков уже установлены/);
+await db.exec('rollback');await db.exec(adjustmentsUpgrade);
+await login(1);
+await exact(legB.id,-8);
+assert.ok((await rpc('wallet_adjustments')).some(a=>a.id===openingId));
+assert.equal((await walletFrom(tracked.id)).opening_available,false);
+assert.equal((await walletFrom(blank.id)).opening_available,true);
 
 console.log('PASS');await db.close();

@@ -14,6 +14,10 @@
 .secure .sa-tabs { display:flex; gap:6px; }
 .secure .sa-tabs button { flex:1; }
 .secure .sa-areas button { padding-inline:8px; }
+.secure .sa-balance-sign { display:flex; min-height:44px; align-items:center; gap:10px; }
+.secure .sa-balance-sign input { inline-size:20px; block-size:20px; min-height:0; padding:0; flex:none; accent-color:var(--accent); }
+.secure .sa-balance-preview { display:grid; gap:8px; margin:0; }
+.secure .sa-balance-preview dd { margin:0; font-weight:650; }
 .secure a,.secure summary { color:var(--accent); cursor:pointer; padding:10px 0; }
 .secure article { border-top:1px solid var(--line); padding-top:12px; }
 .secure article small { display:block; margin:4px 0; }

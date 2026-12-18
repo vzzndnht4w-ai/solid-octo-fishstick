@@ -3,6 +3,9 @@
 begin;
 do $$
 begin
+  if pg_catalog.to_regclass('we_private.wallet_adjustments') is not null then
+    raise exception 'Корректировки остатков уже установлены. Не запускайте настройку переводов повторно';
+  end if;
   if pg_catalog.to_regclass('we_private.wallets') is null then
     raise exception 'Сначала установите SQL счетов отдельных аккаунтов';
   end if;

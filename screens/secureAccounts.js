@@ -206,9 +206,8 @@ export async function renderSecure(root, api) {
         user = pair = trashed = null; entries = []; scope = 'personal';
         walletScreen.reset();
         authMode = 'login';
-        return signedOut(e.transferRecorded
-          ? 'Перевод записан. Сессия истекла. Войдите снова, чтобы открыть журнал.'
-          : 'Сессия истекла. Войдите снова.');
+        const saved = e.balanceRecorded ? 'Корректировка записана. ' : e.transferRecorded ? 'Перевод записан. ' : '';
+        return signedOut(saved + 'Сессия истекла. Войдите снова.');
       }
       root.querySelector('[role=status]').textContent = '';
       const alert = root.querySelector('[role=alert]');
@@ -324,6 +323,8 @@ ${shared}Операцию можно восстановить в течение 
         case 'join': await rpc('pair_join', {p_code:values.code.trim()}); break;
         case 'wallet-save': return walletScreen.save(f, values);
         case 'wallet-transfer-save': return walletScreen.transfer(f, values);
+        case 'wallet-balance-review': return walletScreen.reviewBalance(values);
+        case 'wallet-balance-confirm': return walletScreen.commitBalance();
         case 'save': {
           const amount = parseMoney(values.amount);
           if (!amount || !values.title.trim()) throw new Error('Укажите положительную сумму и название.');
