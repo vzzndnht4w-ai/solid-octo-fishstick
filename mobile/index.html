@@ -10,8 +10,12 @@
   <link rel="stylesheet" href="css/secure-accounts.css">
 </head>
 <body>
-  <main id="view">
-    <div class="secure"><h1>Мы</h1><p role="status">Открываем приложение…</p></div>
+  <main>
+    <div id="view"><div class="secure"><h1>Мы</h1><p role="status">Открываем приложение…</p></div></div>
+    <div id="public-about" hidden>
+      <button type="button" class="ghost" id="open-public-about">О приложении</button>
+      <p role="status" id="public-about-status"></p>
+    </div>
   </main>
   <script type="module" src="public-start.js"></script>
 </body>

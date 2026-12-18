@@ -1,8 +1,20 @@
 import { createAuthClient } from './lib/auth.js';
 import { renderSecure } from './screens/secureAccounts.js';
 import config from './public-config.js';
+import { Capacitor, registerPlugin } from './capacitor-core.js';
 
 const root = document.getElementById('view');
+if (Capacitor.getPlatform() === 'android' && Capacitor.isPluginAvailable('WeAbout')) {
+  const panel = document.getElementById('public-about');
+  const status = document.getElementById('public-about-status');
+  const about = registerPlugin('WeAbout');
+  document.getElementById('open-public-about').addEventListener('click', async () => {
+    status.textContent = '';
+    try { await about.open(); }
+    catch { status.textContent = 'Не удалось открыть «О приложении». Попробуйте ещё раз.'; }
+  });
+  panel.hidden = false;
+}
 function message(text) {
   const box = document.createElement('section');
   box.className = 'secure';
