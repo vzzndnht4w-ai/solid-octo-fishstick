@@ -1,0 +1,50 @@
+import {readFileSync} from 'node:fs';
+import {randomUUID} from 'node:crypto';
+import assert from 'node:assert/strict';
+
+export async function testGoalPlans({db,login,rpc}) {
+  const script=readFileSync(new URL('../docs/accounts-auth-goals.sql',import.meta.url),'utf8');
+  await db.exec('reset role'); await db.exec(script); await db.exec(script);
+  const own=randomUUID(), shared=randomUUID();
+  const save=(id,scope,name,target='9007199254740993',date=null,rev=null)=>rpc('goal_save',[id,scope,name,target,date,rev]);
+  const list=()=>rpc('goal_list');
+  const setArchived=(g,archived)=>rpc('goal_set_archived',[g.id,archived,g.revision]);
+  await db.exec('set role anon');
+  await assert.rejects(list(),{code:'42501'});
+  await login(5); await assert.rejects(list(),{code:'42501'});
+  await login(2);
+  const journal=await rpc('entry_list'), wallets=await rpc('wallet_list');
+  await assert.rejects(db.exec('select * from we_private.goals'),{code:'42501'});
+  for (const bad of ['0','01','-1','1.5','2e4','1000000000000000000','','1\n'])
+    await assert.rejects(save(own,'personal','Тест',bad),{code:'22023'});
+  await assert.rejects(save(own,'personal','\t'),{code:'22023'});
+  await assert.rejects(save(own,'personal','ъ'.repeat(41)),{code:'22023'});
+  await assert.rejects(save(own,'personal','Тест','1','10000-01-01'),{code:'22023'});
+  assert.equal(await save(own,'personal','Личная цель'),own);
+  assert.equal(await save(own,'personal','Личная цель'),own);
+  assert.equal(await save(shared,'shared','Общая цель','999999999999999999','2030-01-01'),shared);
+  const before=(await list()).find(g=>g.id===shared);
+  assert.equal(before.target,'999999999999999999');
+  assert.equal((await list()).find(g=>g.id===own).target,'9007199254740993');
+  await login(6);
+  assert.deepEqual(await list(),[before]);
+  await assert.rejects(save(shared,'shared','Чужая цель','1',null,before.revision),{code:'42501'});
+  await assert.rejects(setArchived(before,true),{code:'42501'});
+  assert.ok(!(await list()).some(g=>g.id===own));
+  await login(4); assert.deepEqual(await list(),[]);
+  await assert.rejects(setArchived(before,true),{code:'42501'});
+  await login(2);
+  await assert.rejects(save(shared,'personal','Смена области','1',null,before.revision),{code:'42501'});
+  await save(shared,'shared','Новое имя','12345',null,before.revision);
+  await assert.rejects(save(shared,'shared','Устаревшая правка','1',null,before.revision),{code:'40001'});
+  await assert.rejects(setArchived(before,true),{code:'40001'});
+  const renamed=(await list()).find(g=>g.id===shared);
+  await setArchived(renamed,true); await setArchived(renamed,true);
+  const archived=(await list()).find(g=>g.id===shared);
+  assert.equal(archived.archived,true);
+  await assert.rejects(save(shared,'shared','Архив не редактируется','1',null,archived.revision),{code:'42501'});
+  await setArchived(archived,false);
+  assert.equal((await list()).find(g=>g.id===shared).archived,false);
+  assert.deepEqual(await rpc('entry_list'),journal);
+  assert.deepEqual(await rpc('wallet_list'),wallets);
+}

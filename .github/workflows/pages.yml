@@ -17,6 +17,7 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm test
       - run: npm run test:db
+      - run: node test/schedules.pglite.mjs
   browser:
     runs-on: ubuntu-latest
     env:
@@ -37,6 +38,8 @@ jobs:
       - run: python test/secure-history-browser.py
       - run: python test/secure-shell-browser.py
       - run: python test/secure-forecast-browser.py
+      - run: python test/secure-goals-browser.py
+      - run: python test/secure-schedules-browser.py
   database-concurrency:
     runs-on: ubuntu-24.04
     steps:

@@ -130,7 +130,9 @@ def check(browser, base, width, theme):
     expect(page.get_by_role("heading",name="Вместе",exact=True)).to_be_visible()
     expect(page.get_by_role("heading",name="Отчёты",exact=True)).to_be_visible()
     expect(page.get_by_text("Календарь платежей",exact=True)).to_be_visible()
-    expect(page.get_by_role("button",name="Календарь платежей",exact=True)).to_have_count(0)
+    expect(page.get_by_role("button",name="Календарь платежей",exact=True)).to_be_disabled()
+    expect(page.get_by_role("button",name="Регулярные платежи",exact=True)).to_be_disabled()
+    expect(page.get_by_role("button",name="Цели",exact=True)).to_be_disabled()
     if os.environ.get("WE_SHELL_SNAPSHOTS"):
         page.screenshot(path=str(Path(os.environ["WE_SHELL_SNAPSHOTS"])/f"secure-plans-{width}-{theme}.png"),full_page=False)
     page.get_by_role("button",name="Бюджеты",exact=True).click()

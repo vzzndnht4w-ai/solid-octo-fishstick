@@ -6,6 +6,7 @@ import {PGlite} from '@electric-sql/pglite';
 import {readFileSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
 import assert from 'node:assert/strict';
+import {testGoalPlans} from './goal-plans.pglite.mjs';
 const db = new PGlite();
 const sql = readFileSync(new URL('../docs/accounts-auth.sql', import.meta.url),'utf8');
 const upgrade = readFileSync(new URL('../docs/accounts-auth-phone.sql', import.meta.url),'utf8');
@@ -90,7 +91,7 @@ await login(6);
 await assert.rejects(rpc('client_features'),{code:'42883'});
 assert.deepEqual(await rpc('entry_list'),beforeUpgradePartner);
 await db.exec('reset role');await db.exec(featureUpgrade);await db.exec(featureUpgrade);
-const noOptionalFeatures = {wallets:false,transfers:false,adjustments:false,categories:false,budgets:false,goals:false};
+const noOptionalFeatures = {wallets:false,transfers:false,adjustments:false,categories:false,budgets:false,goals:false,schedules:false};
 await login(1);assert.deepEqual(await rpc('client_features'),noOptionalFeatures);
 await login(6);assert.deepEqual(await rpc('client_features'),noOptionalFeatures);
 assert.deepEqual(await rpc('entry_list'),beforeUpgradePartner);
@@ -801,7 +802,7 @@ assert.equal((await rpc('entry_list')).find(e=>e.id===groupItem.id).category_id,
 await exact(groupCategoryWallet.id,-21);
 
 // The exact same availability RPC reports subsequently installed features, not row contents.
-const optionalFeatures = {wallets:true,transfers:true,adjustments:true,categories:true,budgets:true,goals:false};
+const optionalFeatures = {wallets:true,transfers:true,adjustments:true,categories:true,budgets:true,goals:false,schedules:false};
 assert.deepEqual(await rpc('client_features'),optionalFeatures);
 await login(6);assert.deepEqual(await rpc('client_features'),optionalFeatures);
 for (const i of [5,7,8,9]) {
@@ -820,4 +821,20 @@ await login(1);assert.deepEqual(await rpc('client_features'),noOptionalFeatures)
 await db.exec('reset role; grant execute on function public.we_wallet_save(uuid,text,text,text) to authenticated');
 await login(1);assert.deepEqual(await rpc('client_features'),optionalFeatures);
 
+await testGoalPlans({db,login,rpc});
+assert.deepEqual(await rpc('client_features'),{...optionalFeatures,goals:true});
+const scheduleUpgrade = readFileSync(new URL('../docs/accounts-auth-schedules.sql',import.meta.url),'utf8');
+await db.exec('reset role'); await db.exec(scheduleUpgrade);
+await login(2);
+assert.deepEqual(await rpc('client_features'),{...optionalFeatures,goals:true,schedules:true});
+await db.exec('reset role; revoke execute on function public.we_goal_set_archived(uuid,boolean,uuid) from authenticated');
+await db.exec('revoke execute on function public.we_schedule_save(uuid,text,text,text,text,date,text,boolean,uuid) from authenticated');
+await login(2);
+assert.deepEqual(await rpc('client_features'),optionalFeatures);
+await db.exec('reset role; grant execute on function public.we_goal_set_archived(uuid,boolean,uuid) to authenticated');
+await db.exec('grant execute on function public.we_schedule_save(uuid,text,text,text,text,date,text,boolean,uuid) to authenticated');
+await db.exec('revoke execute on function public.we_wallet_save(uuid,text,text,text) from authenticated');
+await login(2);
+assert.deepEqual(await rpc('client_features'),{...noOptionalFeatures,goals:true,schedules:true});
+await db.exec('reset role; grant execute on function public.we_wallet_save(uuid,text,text,text) to authenticated');
 console.log('PASS');await db.close();
