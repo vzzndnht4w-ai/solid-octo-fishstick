@@ -11,7 +11,7 @@ registerIcons({
 });
 
 // Состояние экрана (на время работы приложения).
-const ui = { scope: 'all', out: null, confirmBackup: false, restoreText: '', pending: null, err: '' };
+const ui = { scope: 'all', out: null, confirmBackup: false, includeTrash: true, restoreText: '', pending: null, err: '' };
 
 const dateRu = (d) => `${+d.slice(8, 10)} ${MONTHS_GEN[+d.slice(5, 7) - 1]} ${d.slice(0, 4)}`;
 const plural = (n, a, b, c) => { const m = n % 100, d = n % 10; return m > 10 && m < 15 ? c : d === 1 ? a : d > 1 && d < 5 ? b : c; };
@@ -65,7 +65,9 @@ export default {
       <div class="card"><b>Экспорт в таблицу (CSV)</b><p class="muted sm">Открывается в Excel и Numbers. Скрытые траты партнёра в файл попадают без деталей.</p>
         <div class="seg" role="group">${seg('all', `Все операции`)}${seg('month', esc(monthLabel(a.month)))}</div>
         <button class="primary sm-btn" data-d="csv" ${(ui.scope === 'month' ? monthCount : sm.count) ? '' : 'disabled'}>${ic('download')} Экспортировать${ui.scope === 'month' ? ` (${monthCount})` : ` (${sm.count})`}</button></div>
-      <div class="card"><b>Резервная копия</b><p class="muted sm">Все операции, накопления, цели, бюджеты и настройки в одном файле. PIN-коды в копию не входят.</p>
+      <div class="card"><b>Резервная копия</b><p class="muted sm">Операции, накопления, цели, бюджеты и настройки в одном файле. PIN-коды в копию не входят.</p>
+        <label class="backup-trash"><input type="checkbox" id="backupTrash" data-fk="backup-trash" aria-describedby="backupTrashHint" ${ui.includeTrash ? 'checked' : ''}>Включить корзину</label>
+        <p class="muted sm" id="backupTrashHint">Удалённые операции могут содержать заметки и фото чеков. Если снять флажок, они не попадут в эту копию, но останутся на телефоне.</p>
         <div class="dbtns"><button class="primary sm-btn" data-d="backup">${ic('download')} Сохранить</button><button class="ghost" data-d="backupText" style="width:auto">${ic('copy')} Как текст</button></div></div>
       ${out}
       ${ui.confirmBackup ? `<div class="card"><b>Копия сохранена?</b>
@@ -82,7 +84,15 @@ export default {
     if (rText) rText.oninput = () => { ui.restoreText = rText.value; ui.err = ''; };
     $$('[data-scope]', root).forEach((b) => (b.onclick = () => { ui.scope = b.dataset.scope; redo(); }));
 
-    const showText = (title, text, hint) => { ui.out = { title, text, hint }; redo(); };
+    const showText = (title, text, hint, kind) => { ui.out = { title, text, hint, kind }; redo(); };
+    const exportBackup = () => a.store.exportJson({ includeTrash: ui.includeTrash });
+    const showBackupText = (text) => showText('Резервная копия', text, 'Сохраните этот текст в надёжном месте', 'backup');
+    const trashOption = $('#backupTrash', root);
+    if (trashOption) trashOption.onchange = () => {
+      ui.includeTrash = trashOption.checked;
+      if (ui.out?.kind === 'backup') showBackupText(exportBackup());
+    };
+
     const actions = {
       async csv() {
         const ym = ui.scope === 'month' ? a.month : null, text = toCsv(s.txs, { viewer, ym, names });
@@ -91,14 +101,14 @@ export default {
         showText('CSV', text, 'Скопируйте и вставьте в таблицу или заметку');
       },
       async backup() {
-        const text = a.store.exportJson();
+        const text = exportBackup();
         ui.confirmBackup = false; ui.out = null;
         const result = await shareFile(backupFilename(a.today()), 'application/json', text, 'Резервная копия — «Мы»');
         ui.confirmBackup = result !== 'cancelled';
-        if (result === 'unsupported') showText('Резервная копия', text, 'Сохраните этот текст в надёжном месте');
+        if (result === 'unsupported') showBackupText(text);
         else redo();
       },
-      backupText() { ui.confirmBackup = true; showText('Резервная копия', a.store.exportJson(), 'Сохраните этот текст в надёжном месте'); },
+      backupText() { ui.confirmBackup = true; showBackupText(exportBackup()); },
       confirmBackup() {
         if (!ui.confirmBackup) return;
         markBackup(); ui.confirmBackup = false; ui.out = null; redo();

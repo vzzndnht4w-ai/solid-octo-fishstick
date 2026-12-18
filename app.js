@@ -46,6 +46,7 @@ import { sheetBlock, bindSheetBlock } from './lib/together-ui.js';
 import { initBadges } from './lib/badges.js';
 import { parseQuickLink, findTemplate, isSecret } from './lib/tools.js';
 import { quickAdd } from './lib/tools-ui.js';
+import { openSheet } from './planui.js';
 
 const SCREENS = { plans, historyLog, imports, insights, pair, forecast, accounts, manage, home, feed, stats, add, more, settings, budgets, goals, recurring, data, profile, sync: syncScreen, date: dateScreen, challenges, wrapped, templates, calendar, inbox, notifications, savings, scan };
 const TAB_OF = {
@@ -126,7 +127,7 @@ const api = {
   },
   back() { SCREENS[route]?.leave?.(); route = history.pop() || TAB_OF[route] || 'home'; render(); window.scrollTo(0, 0); },
   editTx(t) { startEdit(t, store.get()); route = 'add'; render(); window.scrollTo(0, 0); },
-  openTx: (id, deleting = false) => { confirmDel = deleting; openSheet(id); },
+  openTx: openTransactionSheet,
   toast,
   lock: lockNow,
 };
@@ -141,8 +142,7 @@ function toast(msg, action) {
 }
 
 // ---------- Шторка операции ----------
-let confirmDel = false;
-function openSheet(id) {
+function openTransactionSheet(id, confirmDelete = false) {
   const s = store.get(), t = s.txs.find((x) => x.id === id); if (!t) return;
   const v = txView(t, s.viewer), mine = !isSecret(t, s.viewer, todayStr());
   const own = ['adjustment','debtAdjustment'].includes(t.type) ? 'Управление балансом' : t.goalId ? 'Цели' : t.type === 'saving' ? 'Накопления' : '';   // правятся в своём разделе
@@ -162,20 +162,26 @@ function openSheet(id) {
   const photo = mine && /^data:image\/jpeg;base64,[a-zA-Z0-9+/=]+$/.test(t.photo)
     ? `<details><summary>Фото чека</summary><img src="${t.photo}" alt="Чек" style="max-width:100%"></details>` : '';
   const duplicate = mine && !own && ['expense','income','transfer'].includes(t.type);
-  sheet.hidden = false;
-  sheet.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-label="Операция"><div class="grab"></div><div class="row" style="justify-content:flex-start;gap:12px">${v.icon}<div><b style="font-size:18px">${esc(v.title)}</b></div></div>
+  const actionHtml = confirming => `${duplicate && !confirming ? '<button class="ghost" data-sheet="copy">Повторить сегодня</button>' : ''}
+    <div class="btns">${confirming ? `<button data-sheet="cancel">Не удалять</button><button class="del" data-sheet="del2">Да, удалить</button>` : `<button data-sheet="edit" ${mine && !own ? '' : 'disabled style="opacity:.4"'} ${own ? `title="Меняется в разделе «${own}»"` : ''}>Изменить</button><button class="del" data-sheet="del">Удалить</button>`}</div>`;
+  const { el, close } = openSheet(`<div class="row" style="justify-content:flex-start;gap:12px">${v.icon}<div><b style="font-size:18px">${esc(v.title)}</b></div></div>
     <div class="big ${v.cls}" style="margin-top:12px">${v.amt}</div><div class="kvs">${rows}</div>${photo}
-    ${duplicate && !confirmDel ? '<button class="ghost" data-sheet="copy">Повторить сегодня</button>' : ''}
-    ${own ? `<p class="muted sm" style="margin:-4px 0 10px">Эта операция меняется в разделе «${own}». Здесь её можно только удалить.</p>` : ''}<div class="btns">${confirmDel ? `<button data-sheet="cancel">Не удалять</button><button class="del" data-sheet="del2">Да, удалить</button>` : `<button data-sheet="edit" ${mine && !own ? '' : 'disabled style="opacity:.4"'} ${own ? `title="Меняется в разделе «${own}»"` : ''}>Изменить</button><button class="del" data-sheet="del">Удалить</button>`}</div>${sheetBlock(s, t)}</div>`;
-  const opener = document.activeElement;
-  const close = () => { sheet.hidden = true; sheet.innerHTML = ''; confirmDel = false; document.removeEventListener('keydown', onKey); if (opener && opener.isConnected) opener.focus(); };
-  const onKey = (e) => { if (e.key === 'Escape') close(); };
-  document.addEventListener('keydown', onKey);
-  sheet.onclick = (e) => { if (e.target === sheet) close(); };
-  $('.sheet button', sheet)?.focus({ preventScroll: true });
-  bindSheetBlock(sheet, t);
-  $$('[data-sheet]', sheet).forEach((b) => (b.onclick = () => {
-    const act = b.dataset.sheet;
+    ${own ? `<p class="muted sm" style="margin:-4px 0 10px">Эта операция меняется в разделе «${own}». Здесь её можно только удалить.</p>` : ''}
+    <div data-tx-actions>${actionHtml(confirmDelete)}</div>${sheetBlock(s, t)}`, {
+      label: 'Операция',
+      onClose: () => {
+        const row = $$('button[data-id], button[data-tx]', view).find(b => b.dataset.id === id || b.dataset.tx === id);
+        if (row && row !== document.activeElement) row.focus({ preventScroll: true });
+      },
+    });
+  const actions = $('[data-tx-actions]', el);
+  function showActions(confirming) {
+    actions.innerHTML = actionHtml(confirming);
+    $(confirming ? '[data-sheet="cancel"]' : '[data-sheet="del"]', actions).focus({ preventScroll: true });
+  }
+  bindSheetBlock(el, t);
+  actions.onclick = e => {
+    const act = e.target.closest('button[data-sheet]')?.dataset.sheet;
     if (act === 'copy') {
       close();
       const fields = ['type','person','category','scope','paidFrom','wallet','method','from','to','fromMethod','toMethod','note','hidden','shareMax','accountId','fromAccountId','toAccountId'];
@@ -183,8 +189,8 @@ function openSheet(id) {
       startWith({ ...copy, amount: String(t.amount / 100).replace('.', ','), date: todayStr() }, store.get());
       api.go('add', { keepDraft:true });
     } else if (act === 'edit') { close(); api.editTx(t); }
-    else if (act === 'del') { close(); confirmDel = true; openSheet(id); }
-    else if (act === 'cancel') { close(); openSheet(id); }
+    else if (act === 'del') showActions(true);
+    else if (act === 'cancel') showActions(false);
     else if (act === 'del2') {
       close();
       const reason = removalError(store.get(), id);
@@ -201,7 +207,7 @@ function openSheet(id) {
         } });
       } catch (e) { toast(e.message); }
     }
-  }));
+  };
 }
 
 // ---------- Знакомство и выбор пользователя ----------

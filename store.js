@@ -159,7 +159,11 @@ export const store = {
     s.trash = s.trash.filter(x => !(x.kind === 'single' && x.txs?.[0]?.id === tx.id));
   }); },
   setViewer(v) { mutate(s => { s.viewer = v; }); },
-  exportJson: () => JSON.stringify({ ...state, settings: { ...state.settings, pins: {} } }),
+  exportJson({ includeTrash = true } = {}) {
+    const backup = { ...state, settings: { ...state.settings, pins: {} } };
+    if (!includeTrash) delete backup.trash;
+    return JSON.stringify(backup);
+  },
   importJson(text) {
     const d = JSON.parse(text);
     replace({ ...d, viewer: state.viewer || d.viewer, settings: { ...d.settings, pins: state.settings.pins } });

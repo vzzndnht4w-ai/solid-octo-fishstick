@@ -181,9 +181,9 @@ function editSelected(s,a) {
 export default {
   leave() { selection = null; },
   render(s, a) {
-    const groups = Object.entries(GROUPS).map(([k, [label, opts]]) => `<div class="fgroup"><span class="flab">${label}</span><div class="fchips" role="group" aria-label="${label}">${opts().map(([v, l]) => `<button class="fchip ${filter[k] === v ? 'on' : ''} ${k === 'who' && v !== 'all' ? v : ''}" data-f="${k}" data-v="${v}" aria-pressed="${filter[k] === v}">${esc(l)}</button>`).join('')}</div></div>`).join('');
+    const groups = Object.entries(GROUPS).map(([k, [label, opts]]) => `<div class="fgroup"><span class="flab">${label}</span><div class="fchips" role="group" aria-label="${label}">${opts().map(([v, l]) => `<button class="fchip ${filter[k] === v ? 'on' : ''} ${k === 'who' && v !== 'all' ? v : ''}" data-f="${k}" data-v="${v}" data-fk="feed-filter-${k}-${esc(v)}" aria-pressed="${filter[k] === v}">${esc(l)}</button>`).join('')}</div></div>`).join('');
     const nAct = ['type', 'who', 'scope', 'method'].filter((k) => filter[k] !== 'all').length;
-    const extra = `<button class="fchip ${fopen || nAct ? 'on' : ''}" data-fx="open" aria-expanded="${fopen}">Фильтры${nAct ? ` · ${nAct}` : ''}</button>${filter.cat ? `<button class="fchip on" data-fx="cat" aria-label="Убрать категорию ${esc(filter.cat)}">${esc(filter.cat)} ${ic('x')}</button>` : ''}<button class="fchip ${filter.allTime ? 'on' : ''}" data-fx="all" aria-pressed="${filter.allTime}">Все месяцы</button>${isActive(filter) || filter.allTime ? '<button class="lnk" data-fx="reset">Сбросить</button>' : ''}`;
+    const extra = `<button class="fchip ${fopen || nAct ? 'on' : ''}" data-fx="open" data-fk="feed-filter-toggle" aria-expanded="${fopen}">Фильтры${nAct ? ` · ${nAct}` : ''}</button>${filter.cat ? `<button class="fchip on" data-fx="cat" aria-label="Убрать категорию ${esc(filter.cat)}">${esc(filter.cat)} ${ic('x')}</button>` : ''}<button class="fchip ${filter.allTime ? 'on' : ''}" data-fx="all" data-fk="feed-filter-all-time" aria-pressed="${filter.allTime}">Все месяцы</button>${isActive(filter) || filter.allTime ? '<button class="lnk" data-fx="reset">Сбросить</button>' : ''}`;
     return `<div class="top section-title"><h1>Операции</h1></div>
       <div class="feed-controls">${filter.allTime ? '<span class="muted">Вся история</span>' : monthSwitch(a.month)}
       <details class="feed-tools"><summary>Инструменты</summary>
@@ -212,6 +212,7 @@ export default {
       $('#batch-edit',root).onclick = ()=>editSelected(s,a);
       $('#batch-delete',root).onclick = ()=>{ setSelection([...selection]); a.go('manage'); };
     } else $('#batch-history',root).onclick = ()=>a.go('historyLog');
+    const focusFilterToggle = () => $('[data-fx="open"]', root)?.focus({ preventScroll: true });
     let swipe;
     res.ontouchstart = e => {
       const id=e.target.closest('[data-id]')?.dataset.id;
@@ -239,7 +240,7 @@ export default {
         return;
       }
       if (button.hasAttribute('data-id')) return a.openTx(button.dataset.id);
-      if (button.hasAttribute('data-fr')) { resetFilter(); a.render(); return; }
+      if (button.hasAttribute('data-fr')) { resetFilter(); a.render(); focusFilterToggle(); return; }
       if (button.hasAttribute('data-page')) {
         page += Number(button.dataset.page);
         res.innerHTML = resultHtml(s, a);
@@ -257,6 +258,7 @@ export default {
       else if (k === 'all') filter.allTime = !filter.allTime;
       else if (k === 'reset') { resetFilter(); fopen = false; }
       a.render();
+      if (k === 'cat' || k === 'reset') focusFilterToggle();
     }));
   },
 };

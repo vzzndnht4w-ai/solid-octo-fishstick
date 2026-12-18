@@ -253,7 +253,8 @@ function bindHero(root, s, a) {
   if (reveal) reveal.onclick = toggle;
   $$('[data-act]', root).forEach((b) => (b.onclick = () => {
     const type = b.dataset.act;
-    startWith(type === 'income' ? { type, category: INCOME_CATEGORIES[0] } : { type }, s);
+    const preset = type === 'income' ? { category: INCOME_CATEGORIES[0] } : type === 'expense' ? { scope: 'shared' } : {};
+    startWith({ type, ...preset }, s);
     a.go('add', { keepDraft: true });
   }));
   const st = $('[data-settle]', root);
