@@ -131,7 +131,8 @@ class Cluster:
 def check(cluster):
     cluster.once(BOOTSTRAP, role=False)
     for name in ("accounts-auth", "accounts-auth-phone", "accounts-auth-trash",
-                 "accounts-auth-wallets", "accounts-auth-transfers", "accounts-auth-adjustments"):
+                 "accounts-auth-wallets", "accounts-auth-transfers", "accounts-auth-adjustments",
+                 "accounts-auth-categories"):
         cluster.once((DOCS / f"{name}.sql").read_text(), role=False)
     cluster.once(f"""
       select public.we_wallet_save('{P}','personal','A','cash');
@@ -196,7 +197,30 @@ def check(cluster):
     cluster.finish(holder, "commit;")
     cluster.finish(waiter, error="PT409")
     assert cluster.balance(P) == 44
-    print("PASS: real PostgreSQL parallel locks, exact retry, stale checks, rollback, archive, trash")
+    # The category link and expense commit together; archiving cannot sneak past
+    # validation in a concurrent session in either order.
+    category_id, expense_id = uuid4(), uuid4()
+    cluster.once(f"select public.we_category_save('{category_id}','personal','expense','Еда');")
+    rearchive = f"select public.we_category_set_archived('{category_id}',true);"
+    def select_expense(eid):
+        return (
+            f"select public.we_entry_save_with_category('{eid}','2026-01-02',7,"
+            f"'expense','Тест','personal','{P}','{category_id}');"
+        )
+    holder, row = cluster.hold(select_expense(expense_id))
+    assert json.loads(row)["category_id"] == str(category_id)
+    waiter = cluster.start_waiter(rearchive)
+    cluster.finish(holder, "commit;")
+    cluster.finish(waiter)
+    assert cluster.balance(P) == 37
+    cluster.once(f"select public.we_category_set_archived('{category_id}',false);")
+    holder, _ = cluster.hold(rearchive)
+    waiter = cluster.start_waiter(select_expense(uuid4()))
+    cluster.finish(holder, "commit;")
+    cluster.finish(waiter, error="42501")
+    assert cluster.balance(P) == 37
+
+    print("PASS: real PostgreSQL locks, retry, stale checks, rollback, trash, category and wallet archive")
 
 
 if __name__ == "__main__":

@@ -49,6 +49,8 @@ def check(browser, base):
                 result = [e for e in entries.values() if e["owner"] == actor or e["scope"] == "shared"]
             elif (name.startswith("we_wallet_") and not wallets_ready) or (name == "we_entry_save_with_wallet" and not linked_ready):
                 status, result = 404, {"code": "PGRST202", "message": "Function missing"}
+            elif name == "we_category_list":
+                status, result = 404, {"code":"PGRST202","message":"Function missing"}
             elif name == "we_wallet_list":
                 result = [{**w, "balance": str(sum(e["amount"] * (1 if e["kind"] == "income" else -1)
                                                   for e in entries.values() if e["wallet_id"] == w["id"]))}

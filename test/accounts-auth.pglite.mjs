@@ -12,6 +12,7 @@ const upgrade = readFileSync(new URL('../docs/accounts-auth-phone.sql', import.m
 const walletsUpgrade = readFileSync(new URL('../docs/accounts-auth-wallets.sql',import.meta.url),'utf8');
 const transfersUpgrade = readFileSync(new URL('../docs/accounts-auth-transfers.sql',import.meta.url),'utf8');
 const adjustmentsUpgrade = readFileSync(new URL('../docs/accounts-auth-adjustments.sql',import.meta.url),'utf8');
+const categoriesUpgrade = readFileSync(new URL('../docs/accounts-auth-categories.sql',import.meta.url),'utf8');
 await db.exec(`create role authenticated; create role anon; create schema auth;
 create table auth.users(id uuid primary key, email text, email_confirmed_at timestamptz,
   phone text, phone_confirmed_at timestamptz, is_anonymous boolean not null default false);
@@ -414,7 +415,10 @@ const oldEmpty = await wallet('personal','Старый пустой счёт');
 const beforeAdjustmentWallets = await rpc('wallet_list');
 const beforeAdjustmentEntries = await rpc('entry_list');
 const beforeAdjustmentTransfers = await rpc('transfer_list');
-await db.exec('reset role');await db.exec(adjustmentsUpgrade);await db.exec(adjustmentsUpgrade);
+await db.exec('reset role');
+await assert.rejects(db.exec(categoriesUpgrade),/Сначала установите SQL корректировок/);
+await db.exec('rollback');
+await db.exec(adjustmentsUpgrade);await db.exec(adjustmentsUpgrade);
 await login(1);
 assert.deepEqual(await rpc('wallet_list'),beforeAdjustmentWallets.map(w=>({...w,opening_available:false})));
 assert.deepEqual(await rpc('wallet_adjustments'),[]);
@@ -540,5 +544,153 @@ await exact(legB.id,-8);
 assert.ok((await rpc('wallet_adjustments')).some(a=>a.id===openingId));
 assert.equal((await walletFrom(tracked.id)).opening_available,false);
 assert.equal((await walletFrom(blank.id)).opening_available,true);
+
+// Categories are opt-in: existing active and trashed rows do not acquire a category on upgrade.
+await login(1);
+const oldCategoriesEntries = await rpc('entry_list');
+const oldCategoriesWallets = await rpc('wallet_list');
+const formerTrash = await save('personal');
+await rpc('entry_to_trash',[formerTrash.id]);
+const oldTrashCategories = await rpc('entry_trash');
+await db.exec('reset role');await db.exec(categoriesUpgrade);await db.exec(categoriesUpgrade);
+await login(1);
+assert.deepEqual(await rpc('category_list'),[]);
+assert.deepEqual(await rpc('entry_list'),oldCategoriesEntries.map(e=>({...e,category_id:null})));
+assert.deepEqual(await rpc('entry_trash'),oldTrashCategories.map(e=>({...e,category_id:null})));
+assert.deepEqual(await rpc('wallet_list'),oldCategoriesWallets);
+const category = (scope,kind,name,id=null)=>rpc('category_save',[id,scope,kind,name]);
+const archiveCategory = (id,on=true)=>rpc('category_set_archived',[id,on]);
+const detailed = (scope,kind,wid,cid,amount=10,id=null)=>rpc('entry_save_with_category',[
+  id,'2026-02-01',amount,kind,'Тест категорий',scope,wid,cid,
+]);
+const oldSave = (scope,kind,id,amount)=>rpc('entry_save',[id,'2026-02-01',amount,kind,'Старая вкладка',scope]);
+const olderWalletSave = (scope,kind,id,amount,wid)=>rpc('entry_save_with_wallet',[
+  id,'2026-02-01',amount,kind,'Вкладка со счетами',scope,wid,
+]);
+const personalExpense = await category('personal','expense',' Дом ');
+const personalIncome = await category('personal','income','Работа');
+assert.equal((await category('personal','expense','Дом',personalExpense.id)).id,personalExpense.id);
+assert.equal((await rpc('category_list')).length,2);
+assert.equal(personalExpense.name,'Дом');
+assert.equal(personalExpense.pair_id,undefined);
+await assert.rejects(category('personal','expense',' '.repeat(5)),{code:'22023'});
+await assert.rejects(category('personal','expense','я'.repeat(49)),{code:'22023'});
+await assert.rejects(category('personal','transfer','Другое'),{code:'22023'});
+await assert.rejects(category(null,'income','Другое'),{code:'22023'});
+await assert.rejects(category('personal','income','Не меняем вид',personalExpense.id),{code:'42501'});
+await assert.rejects(category('shared','expense','Не меняем область',personalExpense.id),{code:'42501'});
+await assert.rejects(archiveCategory(personalExpense.id,null),{code:'22023'});
+await assert.rejects(db.exec('select * from we_private.categories'),{code:'42501'});
+
+const firstCategoryWallet = await wallet('personal','Счёт с категорией');
+const secondCategoryWallet = await wallet('personal','Другой счёт с категорией');
+await assert.rejects(detailed('personal','income',firstCategoryWallet.id,personalExpense.id),{code:'42501'});
+await assert.rejects(detailed('shared','expense',null,personalExpense.id),{code:'42501'});
+await assert.rejects(detailed('personal','expense',firstCategoryWallet.id,randomUUID()),{code:'42501'});
+const categorised = await detailed('personal','expense',firstCategoryWallet.id,personalExpense.id,25);
+assert.equal(categorised.category_id,personalExpense.id);
+assert.equal(categorised.wallet_id,firstCategoryWallet.id);
+assert.equal(categorised.owner,personalExpense.owner);
+await exact(firstCategoryWallet.id,-25);
+await exact(secondCategoryWallet.id,0);
+await assert.rejects(detailed('personal','expense',secondCategoryWallet.id,personalIncome.id,80,categorised.id),
+  {code:'42501'});
+assert.deepEqual((await rpc('entry_list')).find(e=>e.id===categorised.id),categorised);
+await exact(firstCategoryWallet.id,-25);await exact(secondCategoryWallet.id,0);
+
+// Compatibility: old writers still keep a valid category, wallet/category changes never split across writes.
+let item = await oldSave('personal','expense',categorised.id,30);
+assert.equal(item.category_id,personalExpense.id);
+assert.equal(item.wallet_id,firstCategoryWallet.id);
+await assert.rejects(oldSave('personal','income',categorised.id,30),{code:'42501'});
+await assert.rejects(oldSave('shared','expense',categorised.id,30),{code:'42501'});
+await assert.rejects(olderWalletSave('personal','income',categorised.id,30,secondCategoryWallet.id),{code:'42501'});
+await assert.rejects(olderWalletSave('shared','expense',categorised.id,30,sharedWallet.id),{code:'42501'});
+item = await olderWalletSave('personal','expense',categorised.id,31,secondCategoryWallet.id);
+assert.equal(item.category_id,personalExpense.id);
+assert.equal(item.wallet_id,secondCategoryWallet.id);
+await exact(firstCategoryWallet.id,0);await exact(secondCategoryWallet.id,-31);
+item = await detailed('personal','income',firstCategoryWallet.id,personalIncome.id,82,categorised.id);
+assert.equal(item.category_id,personalIncome.id);
+assert.equal(item.wallet_id,firstCategoryWallet.id);
+await exact(firstCategoryWallet.id,82);await exact(secondCategoryWallet.id,0);
+await assert.rejects(adjust(firstCategoryWallet.id,'reconcile','0','20'),{code:'PT409'});
+item = await detailed('personal','income',firstCategoryWallet.id,null,82,categorised.id);
+assert.equal(item.category_id,null);
+assert.equal(item.wallet_id,firstCategoryWallet.id);
+assert.equal((await detailed('personal','income',null,personalIncome.id,5)).wallet_id,null);
+
+// A verified phone partner may choose a shared expense category, but cannot administer it.
+await login(4);
+const groupCategory = await category('shared','expense','Семейный быт');
+const hiddenCategory = await category('personal','expense','Личное название');
+const groupCategoryWallet = await wallet('shared','Общий счёт для категорий');
+await login(6);
+assert.deepEqual(await rpc('category_list'),[groupCategory]);
+await assert.rejects(category('shared','expense','Не своё',groupCategory.id),{code:'42501'});
+await assert.rejects(archiveCategory(groupCategory.id),{code:'42501'});
+await assert.rejects(detailed('personal','expense',null,hiddenCategory.id),{code:'42501'});
+await assert.rejects(detailed('shared','income',groupCategoryWallet.id,groupCategory.id),{code:'42501'});
+const groupItem = await detailed('shared','expense',groupCategoryWallet.id,groupCategory.id,19);
+await login(4);
+assert.ok((await rpc('entry_list')).some(e=>e.id===groupItem.id && e.category_id===groupCategory.id));
+await assert.rejects(detailed('shared','expense',groupCategoryWallet.id,groupCategory.id,21,groupItem.id),
+  {code:'42501'});
+await assert.rejects(rpc('entry_to_trash',[groupItem.id]),{code:'42501'});
+await archiveCategory(groupCategory.id);
+const firstArchived = (await rpc('category_list')).find(c=>c.id===groupCategory.id).archived_at;
+assert.ok(firstArchived);
+await archiveCategory(groupCategory.id);
+assert.equal((await rpc('category_list')).find(c=>c.id===groupCategory.id).archived_at,firstArchived);
+await assert.rejects(category('shared','expense','Нельзя менять архивную',groupCategory.id),{code:'42501'});
+await login(6);
+await assert.rejects(detailed('shared','expense',groupCategoryWallet.id,groupCategory.id,20),{code:'42501'});
+assert.equal((await detailed('shared','expense',groupCategoryWallet.id,groupCategory.id,21,groupItem.id))
+  .category_id,groupCategory.id);
+await exact(groupCategoryWallet.id,-21);
+await rpc('entry_to_trash',[groupItem.id]);
+const trashedCategory = (await rpc('entry_trash')).find(e=>e.id===groupItem.id);
+assert.equal(trashedCategory.category_id,groupCategory.id);
+assert.equal(trashedCategory.wallet_id,groupCategoryWallet.id);
+await exact(groupCategoryWallet.id,0);
+await login(4);
+assert.ok(!(await rpc('entry_list')).some(e=>e.id===groupItem.id));
+assert.ok(!(await rpc('entry_trash')).some(e=>e.id===groupItem.id));
+await assert.rejects(rpc('entry_restore',[groupItem.id]),{code:'42501'});
+await login(6);
+await rpc('entry_restore',[groupItem.id]);
+await exact(groupCategoryWallet.id,-21);
+assert.equal((await rpc('entry_list')).find(e=>e.id===groupItem.id).category_id,groupCategory.id);
+await login(4);await archiveCategory(groupCategory.id,false);
+assert.equal((await rpc('category_list')).find(c=>c.id===groupCategory.id).archived_at,null);
+await login(5);
+await assert.rejects(rpc('category_list'),{code:'42501'});
+await assert.rejects(category('personal','income','Не подтверждён'),{code:'42501'});
+await assert.rejects(detailed('personal','income',null,null),{code:'42501'});
+await db.exec('reset role; set role anon');
+await assert.rejects(rpc('category_list'),{code:'42501'});
+await assert.rejects(archiveCategory(groupCategory.id),{code:'42501'});
+await assert.rejects(detailed('personal','income',null,null),{code:'42501'});
+
+// A different pair cannot discover the original category or receive a silent reclassification.
+await login(2);
+const categoryPair = await rpc('pair_create');
+const categoryInvite = await rpc('pair_invite');
+await db.exec('reset role');
+await db.query('delete from we_private.members where user_id=$1',[groupItem.owner]);
+await login(6);
+assert.deepEqual(await rpc('pair_join',[categoryInvite]),{id:categoryPair.id,members:2});
+assert.deepEqual(await rpc('category_list'),[]);
+await assert.rejects(oldSave('shared','expense',groupItem.id,61),{code:'42501'});
+await assert.rejects(olderWalletSave('shared','expense',groupItem.id,61,null),{code:'42501'});
+await assert.rejects(detailed('shared','expense',null,groupCategory.id,61,groupItem.id),{code:'42501'});
+await login(2);
+assert.deepEqual(await rpc('category_list'),[]);
+assert.ok(!(await rpc('entry_list')).some(e=>e.id===groupItem.id));
+await db.exec('reset role');await db.exec(categoriesUpgrade);await db.exec(adjustmentsUpgrade);
+await login(4);
+assert.ok((await rpc('category_list')).some(c=>c.id===groupCategory.id));
+assert.equal((await rpc('entry_list')).find(e=>e.id===groupItem.id).category_id,groupCategory.id);
+await exact(groupCategoryWallet.id,-21);
 
 console.log('PASS');await db.close();
