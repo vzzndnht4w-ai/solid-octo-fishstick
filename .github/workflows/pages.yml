@@ -17,9 +17,21 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm test
       - run: npm run test:db
+  browser:
+    runs-on: ubuntu-latest
+    env:
+      WE_USE_PLAYWRIGHT_CHROMIUM: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v6
+        with: { python-version: '3.12' }
+      - run: python -m pip install playwright==1.62.0
+      - run: python -m playwright install --with-deps chromium
+      - run: python test/mobile-smoke.py
+      - run: python test/phone-registration-browser.py
   deploy:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    needs: test
+    needs: [test, browser]
     permissions:
       contents: read
       pages: write

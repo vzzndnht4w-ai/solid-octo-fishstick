@@ -2,6 +2,7 @@
 import functools
 import http.server
 import json
+import os
 import shutil
 import threading
 from pathlib import Path
@@ -137,7 +138,7 @@ if __name__ == "__main__":
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
         with sync_playwright() as pw:
-            browser = pw.chromium.launch(executable_path=shutil.which("chromium"))
+            browser = pw.chromium.launch(executable_path=None if os.environ.get("WE_USE_PLAYWRIGHT_CHROMIUM") else shutil.which("chromium"))
             for theme in ("light", "dark"):
                 check(browser, f"http://127.0.0.1:{server.server_port}/", theme)
             print("PASS: registration, phone unavailable, resend, OTP failure, sign-in, privacy; light/dark at 375px")
