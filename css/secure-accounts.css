@@ -1,6 +1,7 @@
 .secure { max-width: 640px; margin: auto; display: grid; gap: 18px; overflow-wrap: anywhere; padding-bottom: 32px; }
 .secure * { min-width: 0; }
 .secure header,.secure .sa-row { display:flex; gap: 10px; align-items:center; justify-content:space-between; flex-wrap:wrap; }
+.secure .sa-head-actions { display:flex; gap:6px; flex-wrap:wrap; }
 .secure h1,.secure h2,.secure p { margin:0; }
 .secure h2 { font-size: 19px; }
 .secure p,.secure small { color:var(--muted); font-size:14px; line-height:1.5; }
@@ -9,10 +10,14 @@
 .secure label { display:grid; gap:6px; font-size:14px; font-weight:550; }
 .secure button,.secure input,.secure select { min-height:44px; margin:0; padding:10px 14px; font:inherit; border-radius:12px; background:var(--surface2); color:var(--ink); border:0; }
 .secure input,.secure select { width:100%; font-size:16px; }
-.secure button[data-main],.secure button[aria-pressed=true] { background:var(--accent); color:var(--on-accent); }
+.secure button[data-main],.secure button[aria-pressed=true],.secure button[aria-current=page] { background:var(--accent); color:var(--on-accent); }
 .secure .sa-tabs { display:flex; gap:6px; }
 .secure .sa-tabs button { flex:1; }
 .secure .sa-areas button { padding-inline:8px; }
+.secure .sa-balance-sign { display:flex; min-height:44px; align-items:center; gap:10px; }
+.secure .sa-balance-sign input { inline-size:20px; block-size:20px; min-height:0; padding:0; flex:none; accent-color:var(--accent); }
+.secure .sa-balance-preview { display:grid; gap:8px; margin:0; }
+.secure .sa-balance-preview dd { margin:0; font-weight:650; }
 .secure a,.secure summary { color:var(--accent); cursor:pointer; padding:10px 0; }
 .secure article { border-top:1px solid var(--line); padding-top:12px; }
 .secure article small { display:block; margin:4px 0; }

@@ -1,5 +1,7 @@
 import { parseMoney, formatMoney } from '../ledger.js';
 import { normalizePhone, phoneCooldownMs } from '../lib/auth.js';
+import { createWalletScreen, entryRequest, fetchWallets, walletField } from './secureWallets.js';
+import { categorizedEntryRequest, categoryField, createCategoryScreen, fetchCategories } from './secureCategories.js';
 
 const esc = v => String(v ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"','&quot;');
 const today = () => {
@@ -9,11 +11,16 @@ const today = () => {
 
 const trashDate = new Intl.DateTimeFormat('ru-RU', {dateStyle:'short', timeStyle:'short'});
 
-export async function renderSecure(root, api) {
+export async function renderSecure(root, api, { publicApp = false } = {}) {
   let user, pair, entries = [], trashed = null, scope = 'personal', busy = false;
   let authMode = 'login', authMethod = 'email', pendingPhone = '', smsAllowedAt = 0, resendTimer;
   let phoneStatus = 'unknown', phoneCheck = 0;
   const rpc = (name, args = {}) => api.rpc('we_' + name, args);
+  const walletScreen = createWalletScreen({
+    root, rpc, today, userId:() => user?.id, canShare:() => Boolean(pair),
+    render:(content, notice) => paint(`${areas('wallets')}${content}`, notice, true),
+  });
+  const categoryScreen = createCategoryScreen({root,rpc,render:paint,userId:() => user?.id,canShare:() => Boolean(pair)});
   async function trashRpc(name, args) {
     try { return await rpc(name, args); }
     catch (error) {
@@ -25,8 +32,9 @@ export async function renderSecure(root, api) {
     const result = await trashRpc(name, {p_id:id});
     if (result?.id !== id) throw Error('Сервер не подтвердил изменение. Обновите список операций.');
   }
-  function paint(content, notice = '') {
-    root.innerHTML = `<div class="secure"><header><h1>${user ? 'Мы' : 'Отдельные аккаунты'}</h1>${user ? '<button data-act="logout">Выйти</button>' : ''}</header>
+  function paint(content, notice = '', inWallets = false) {
+    root.innerHTML = `<div class="secure"><header><h1>${user ? 'Мы' : 'Отдельные аккаунты'}</h1>${user ? `<div class="sa-head-actions">
+      <button data-act="wallets" ${inWallets ? 'aria-current="page"' : ''}>Счета</button><button data-act="logout">Выйти</button></div>` : ''}</header>
       ${user ? `<p>${user.email ? esc(user.email) : 'Вход по телефону'}</p>` : ''}
       <p role="status" tabindex="-1">${esc(notice)}</p><p role="alert" tabindex="-1"></p>${content}</div>`;
   }
@@ -76,13 +84,16 @@ export async function renderSecure(root, api) {
   }
   function signedOut(message = '', email = '', phone = '') {
     const cfg = api.settings();
-    paint(`<p>У каждого свой вход. Прежние операции остаются в старом журнале и сюда не переносятся.</p>${cfg ? authForm(email, phone) : ''}
-      <section><details ${cfg ? '' : 'open'}><summary>Настройка Supabase</summary>
+    const intro = publicApp
+      ? 'У каждого свой вход. Личные операции видны только вам, общие — участникам пары.'
+      : 'У каждого свой вход. Прежние операции остаются в старом журнале и сюда не переносятся.';
+    paint(`<p>${intro}</p>${cfg ? authForm(email, phone) : ''}
+      ${publicApp ? '' : `<section><details ${cfg ? '' : 'open'}><summary>Настройка Supabase</summary>
       <p>Это разовый шаг на каждом устройстве. Администратор настраивает базу один раз и передаёт обоим участникам один и тот же URL и публичный ключ. Не вводите секретный ключ. <a href="https://github.com/vzzndnht4w-ai/solid-octo-fishstick/blob/main/docs/ACCOUNTS-SETUP.md" target="_blank" rel="noopener">Инструкция по настройке базы</a>.</p>
       <form data-form="setup"><label>URL проекта<input type="url" required name="url" value="${esc(cfg?.url)}" placeholder="https://….supabase.co"></label>
       <label>Публичный ключ (publishable или anon)<input name="key" required value="${esc(cfg?.key)}"></label>
       <button data-main>Сохранить настройки</button></form></details></section>
-      <a href="?legacy=1">Открыть прежнюю локальную версию</a>`, message);
+      <a href="?legacy=1">Открыть прежнюю локальную версию</a>`}`, message);
     updateResend();
   }
   async function checkPhone() {
@@ -139,7 +150,8 @@ export async function renderSecure(root, api) {
       ${shared ? invite : ''}
       ${shared && !pair ? '' : `<section><p>${shared ? 'Общий' : 'Личный'} баланс за всё время</p><strong>${formatMoney(total)}</strong>
         <button data-main data-act="new">Добавить операцию</button></section>
-        <section><div class="sa-row"><h2>Операции</h2><button data-act="refresh">Обновить</button></div>
+        <section><div class="sa-row"><h2>Операции</h2><div class="sa-head-actions">
+          <button data-act="categories">Категории</button><button data-act="refresh">Обновить</button></div></div>
         ${list.map(t => `<article>${entryHead(t)}
           <small>${esc(t.date)} · ${t.owner === user.id ? 'Вы' : 'Партнёр'}</small>
           ${t.owner === user.id ? `<div class="sa-row"><button data-act="edit" data-id="${esc(t.id)}">Изменить</button><button data-act="to-trash" data-id="${esc(t.id)}" aria-label="В корзину: ${esc(t.title)}">В корзину</button></div>` : ''}</article>`).join('') || '<p>Здесь появятся доходы и расходы.</p>'}</section>`}`, notice);
@@ -166,14 +178,32 @@ export async function renderSecure(root, api) {
     trashDashboard();
     root.querySelector('#sa-trash-title')?.focus();
   }
-  function editor(t) {
-    paint(`<section><h2>${scope === 'shared' ? 'Общая операция' : 'Личная операция'}</h2><p>${scope === 'shared' ? 'Партнёр увидит сумму и название.' : 'Видна только вам.'}</p>
+  async function editor(t) {
+    root.querySelector('[role=status]').textContent = 'Загружаем счета и категории…';
+    const [walletResult,categoryResult] = await Promise.allSettled([fetchWallets(rpc,user.id),fetchCategories(rpc,user.id)]);
+    if (!api.session()) throw Error('Сессия истекла. Войдите снова.');
+    const wallets = walletResult.status === 'fulfilled' ? walletResult.value : null;
+    const categories = categoryResult.status === 'fulfilled' ? categoryResult.value : null;
+    const walletWarning = !wallets && walletResult.reason?.status !== 404 && !t?.wallet_id
+      ? '<p>Счета сейчас недоступны. Можно сохранить операцию без счёта.</p>' : '';
+    const categoryWarning = !categories && categoryResult.reason?.status !== 404 && !t?.category_id
+      ? '<p>Категории сейчас недоступны. Можно сохранить операцию без категории.</p>' : '';
+    paint(`<section><h2>${scope === 'shared' ? 'Общая операция' : 'Личная операция'}</h2><p>${scope === 'shared' ? 'Партнёр увидит сумму и название, а также счёт и категорию, если они выбраны.' : 'Видна только вам.'}</p>
       <form data-form="save" data-id="${esc(t?.id)}">
       <label>Тип<select name="kind"><option value="expense">Расход</option><option value="income" ${t?.kind === 'income' ? 'selected' : ''}>Доход</option></select></label>
       <label>Сумма, ₽<input inputmode="decimal" name="amount" required value="${t ? (t.amount/100).toFixed(2).replace('.',',') : ''}"></label>
       <label>Название<input name="title" maxlength="150" required value="${esc(t?.title)}"></label>
       <label>Дата<input type="date" name="date" required value="${esc(t?.date || today())}"></label>
+      ${walletField(wallets, scope, t?.wallet_id)}${walletWarning}
+      <div data-entry-category></div>${categoryWarning}
       <button data-main>Сохранить</button><button type="button" data-act="cancel">Отмена</button></form></section>`);
+    const kind = root.querySelector('[name=kind]');
+    const slot = root.querySelector('[data-entry-category]');
+    const selected = new Map([[t?.kind ?? 'expense',t?.category_id ?? '']]);
+    const paintCategory = () => { slot.innerHTML = categoryField(categories,scope,kind.value,t,selected.get(kind.value)); };
+    kind.onchange = paintCategory;
+    slot.onchange = e => { if (e.target.name === 'category_id') selected.set(kind.value,e.target.value); };
+    paintCategory();
     root.querySelector('[name=amount]').focus();
   }
   async function load() {
@@ -190,8 +220,11 @@ export async function renderSecure(root, api) {
     catch (e) {
       if (user && !api.session()) {
         user = pair = trashed = null; entries = []; scope = 'personal';
+        walletScreen.reset();
+        categoryScreen.reset();
         authMode = 'login';
-        return signedOut('Сессия истекла. Войдите снова.');
+        const saved = e.balanceRecorded ? 'Корректировка записана. ' : e.transferRecorded ? 'Перевод записан. ' : '';
+        return signedOut(saved + 'Сессия истекла. Войдите снова.');
       }
       root.querySelector('[role=status]').textContent = '';
       const alert = root.querySelector('[role=alert]');
@@ -228,10 +261,13 @@ export async function renderSecure(root, api) {
       if (act === 'logout') {
         paint('', 'Завершаем сеанс…');
         const logout = api.logout();
+        if (publicApp) await logout;
         user = pair = trashed = null; entries = []; scope = 'personal';
+        walletScreen.reset();
+        categoryScreen.reset();
         authMode = 'login';
         signedOut('Вы вышли из аккаунта.');
-        await logout;
+        if (!publicApp) await logout;
         return;
       }
       if (act === 'personal' || act === 'shared') {
@@ -240,6 +276,10 @@ export async function renderSecure(root, api) {
         root.querySelector(`[data-act=${act}]`)?.focus();
         return;
       }
+      if (act === 'wallets' || act.startsWith('wallet-')) return walletScreen.action(act, b.dataset.id);
+      if (act === 'categories') return categoryScreen.open(scope);
+      if (act === 'category-back') { dashboard(); root.querySelector('[data-act=categories]')?.focus(); return; }
+      if (act.startsWith('category-')) return categoryScreen.action(act,b.dataset.id);
       if (act === 'trash' || act === 'trash-refresh') return loadTrash();
       if (act === 'restore') {
         const t = trashed?.find(t => t.id === b.dataset.id && t.owner === user.id);
@@ -282,6 +322,7 @@ ${shared}Операцию можно восстановить в течение 
     run(async () => {
       switch (f.dataset.form) {
         case 'setup':
+          if (publicApp) return;
           api.configure(values.url.trim(), values.key.trim());
           pendingPhone = ''; smsAllowedAt = 0; phoneCheck++;
           authMethod = 'email';
@@ -303,10 +344,19 @@ ${shared}Операцию можно восстановить в течение 
           await api.verifyPhoneCode(pendingPhone, values.code);
           return openAccount();
         case 'join': await rpc('pair_join', {p_code:values.code.trim()}); break;
+        case 'wallet-save': return walletScreen.save(f, values);
+        case 'wallet-transfer-save': return walletScreen.transfer(f, values);
+        case 'wallet-balance-review': return walletScreen.reviewBalance(values);
+        case 'wallet-balance-confirm': return walletScreen.commitBalance();
+        case 'category-save': return categoryScreen.save(f,values);
         case 'save': {
           const amount = parseMoney(values.amount);
           if (!amount || !values.title.trim()) throw new Error('Укажите положительную сумму и название.');
-          await rpc('entry_save',{p_id:f.dataset.id || (f.dataset.newId ||= crypto.randomUUID()),p_kind:values.kind,p_scope:scope,p_title:values.title.trim(),p_amount:amount,p_date:values.date});
+          const params = {p_id:f.dataset.id || (f.dataset.newId ||= crypto.randomUUID()),p_kind:values.kind,
+            p_scope:scope,p_title:values.title.trim(),p_amount:amount,p_date:values.date};
+          const previous = entries.find(t => t.id === f.dataset.id);
+          const request = categorizedEntryRequest(params,values,previous) ?? entryRequest(params,values.wallet_id,previous?.wallet_id);
+          await rpc(...request);
           break;
         }
       }
