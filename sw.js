@@ -1,4 +1,4 @@
-const CACHE = 'we-money-v11';
+const CACHE = 'we-money-v12';
 // Все локальные ресурсы нужны уже при первом запуске без сети. Список проверяет test/cache.test.mjs.
 const ASSETS = [
   './', 'index.html', 'manifest.webmanifest',

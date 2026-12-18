@@ -1,6 +1,6 @@
 // Отдельный тест на локальном PostgreSQL в памяти. Запуск из корня проекта
-// npm install --no-save --package-lock=false @electric-sql/pglite
-// node test/accounts-auth.pglite.mjs
+// npm ci --ignore-scripts
+// npm run test:db
 // Данные auth.users и auth.uid() изолированы от настоящего Supabase.
 import {PGlite} from '@electric-sql/pglite';
 import {readFileSync} from 'node:fs';

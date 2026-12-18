@@ -10,21 +10,21 @@ export async function renderSecure(root, api) {
   let user, pair, entries = [], scope = 'personal', busy = false;
   const rpc = (name, args = {}) => api.rpc('we_' + name, args);
   function paint(content, notice = '') {
-    root.innerHTML = `<div class="secure"><header><h1>Мы</h1>${user ? '<button data-act="logout">Выйти</button>' : ''}</header>
+    root.innerHTML = `<div class="secure"><header><h1>${user ? 'Мы' : 'Отдельные аккаунты'}</h1>${user ? '<button data-act="logout">Выйти</button>' : ''}</header>
       ${user ? `<p>${esc(user.email)}</p>` : ''}
       <p role="status">${esc(notice)}</p><p role="alert" tabindex="-1"></p>${content}</div>`;
   }
   function signedOut(message = '') {
     const cfg = api.settings();
-    paint(`${cfg ? `<section><h2>Вход в аккаунт</h2><form data-form="auth">
+    paint(`<p>У каждого свой вход. Прежние операции остаются в старом журнале и сюда не переносятся.</p>${cfg ? `<section><h2>Вход в аккаунт</h2><form data-form="auth">
       <label>Электронная почта<input type="email" name="email" autocomplete="username" required></label>
       <label>Пароль<input type="password" name="password" autocomplete="current-password" required></label>
       <button data-main>Войти</button><button value="register">Создать аккаунт</button></form></section>` : ''}
-      <section><details ${cfg ? '' : 'open'}><summary>Подключение Supabase</summary>
-      <p>Оба участника используют один проект и разные аккаунты. Старые операции остаются в локальной версии. Операции нового режима хранятся в вашем проекте Supabase и защищены правилами доступа. В SQL Editor своего проекта выполните <a href="https://github.com/vzzndnht4w-ai/solid-octo-fishstick/blob/main/docs/ACCOUNTS-SETUP.md" target="_blank" rel="noopener">скрипт настройки</a>.</p>
+      <section><details ${cfg ? '' : 'open'}><summary>Настройка Supabase</summary>
+      <p>Это разовый шаг на каждом устройстве. Администратор настраивает базу один раз и передаёт обоим участникам один и тот же URL и публичный ключ. Не вводите секретный ключ. <a href="https://github.com/vzzndnht4w-ai/solid-octo-fishstick/blob/main/docs/ACCOUNTS-SETUP.md" target="_blank" rel="noopener">Инструкция по настройке базы</a>.</p>
       <form data-form="setup"><label>URL проекта<input type="url" required name="url" value="${esc(cfg?.url)}" placeholder="https://….supabase.co"></label>
       <label>Публичный ключ (publishable или anon)<input name="key" required value="${esc(cfg?.key)}"></label>
-      <button data-main>Подключить</button></form></details></section>
+      <button data-main>Сохранить настройки</button></form></details></section>
       <a href="?legacy=1">Открыть прежнюю локальную версию</a>`, message);
   }
   function dashboard() {
@@ -112,7 +112,7 @@ export async function renderSecure(root, api) {
     run(async () => {
       switch (f.dataset.form) {
         case 'setup':
-          api.configure(values.url.trim(), values.key.trim()); return signedOut('Проект подключён.');
+          api.configure(values.url.trim(), values.key.trim()); return signedOut('Настройки сохранены. Подключение проверится при входе.');
         case 'auth': {
           const method = e.submitter?.value === 'register' ? 'register' : 'login';
           const result = await api[method](values.email.trim(), values.password);
