@@ -1,0 +1,33 @@
+import { createAuthClient } from './lib/auth.js';
+import { renderSecure } from './screens/secureAccounts.js';
+import config from './public-config.js';
+
+const root = document.getElementById('view');
+function message(text) {
+  const box = document.createElement('section');
+  box.className = 'secure';
+  const heading = document.createElement('h1');
+  heading.textContent = 'Мы';
+  const detail = document.createElement('p');
+  detail.setAttribute('role', 'status');
+  detail.textContent = text;
+  box.append(heading, detail);
+  root.replaceChildren(box);
+}
+
+if (!config) {
+  message('Эта сборка пока не подключена к сервису. Установите настроенную версию приложения.');
+} else {
+  try {
+    // Только конфигурация из сборки. Параметры URL, локальный профиль и сохранённый
+    // URL проекта браузерной версии не могут переключить базу в публичной версии.
+    const buildStorage = {
+      getItem: () => JSON.stringify(config),
+      setItem: () => { throw Error('Настройки сервиса задаются при сборке'); },
+    };
+    const api = createAuthClient(buildStorage, sessionStorage, window.fetch.bind(window), config.confirmationUrl);
+    await renderSecure(root, api, { publicApp: true });
+  } catch {
+    message('Не удалось открыть приложение. Закройте его и попробуйте снова.');
+  }
+}

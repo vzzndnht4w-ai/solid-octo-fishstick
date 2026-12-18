@@ -9,7 +9,7 @@ const today = () => {
 
 const trashDate = new Intl.DateTimeFormat('ru-RU', {dateStyle:'short', timeStyle:'short'});
 
-export async function renderSecure(root, api) {
+export async function renderSecure(root, api, { publicApp = false } = {}) {
   let user, pair, entries = [], trashed = null, scope = 'personal', busy = false;
   let authMode = 'login', authMethod = 'email', pendingPhone = '', smsAllowedAt = 0, resendTimer;
   let phoneStatus = 'unknown', phoneCheck = 0;
@@ -76,13 +76,16 @@ export async function renderSecure(root, api) {
   }
   function signedOut(message = '', email = '', phone = '') {
     const cfg = api.settings();
-    paint(`<p>У каждого свой вход. Прежние операции остаются в старом журнале и сюда не переносятся.</p>${cfg ? authForm(email, phone) : ''}
-      <section><details ${cfg ? '' : 'open'}><summary>Настройка Supabase</summary>
+    const intro = publicApp
+      ? 'У каждого свой вход. Личные операции видны только вам, общие — участникам пары.'
+      : 'У каждого свой вход. Прежние операции остаются в старом журнале и сюда не переносятся.';
+    paint(`<p>${intro}</p>${cfg ? authForm(email, phone) : ''}
+      ${publicApp ? '' : `<section><details ${cfg ? '' : 'open'}><summary>Настройка Supabase</summary>
       <p>Это разовый шаг на каждом устройстве. Администратор настраивает базу один раз и передаёт обоим участникам один и тот же URL и публичный ключ. Не вводите секретный ключ. <a href="https://github.com/vzzndnht4w-ai/solid-octo-fishstick/blob/main/docs/ACCOUNTS-SETUP.md" target="_blank" rel="noopener">Инструкция по настройке базы</a>.</p>
       <form data-form="setup"><label>URL проекта<input type="url" required name="url" value="${esc(cfg?.url)}" placeholder="https://….supabase.co"></label>
       <label>Публичный ключ (publishable или anon)<input name="key" required value="${esc(cfg?.key)}"></label>
       <button data-main>Сохранить настройки</button></form></details></section>
-      <a href="?legacy=1">Открыть прежнюю локальную версию</a>`, message);
+      <a href="?legacy=1">Открыть прежнюю локальную версию</a>`}`, message);
     updateResend();
   }
   async function checkPhone() {
@@ -282,6 +285,7 @@ ${shared}Операцию можно восстановить в течение 
     run(async () => {
       switch (f.dataset.form) {
         case 'setup':
+          if (publicApp) return;
           api.configure(values.url.trim(), values.key.trim());
           pendingPhone = ''; smsAllowedAt = 0; phoneCheck++;
           authMethod = 'email';
