@@ -29,9 +29,12 @@ test('Standalone assets exclude PWA, legacy journal, service worker and old publ
   assert.match(html, /src="public-start\.js"/);
   assert.equal(await readFile(join(output, 'public-config.js'), 'utf8'), 'export default null;\n');
   const files = await readdir(output);
-  for (const file of ['app.js', 'sw.js', 'store.js', 'start.js', 'manifest.webmanifest']) {
+  for (const file of ['app.js', 'sw.js', 'store.js', 'start.js', 'core.js', 'planui.js', 'manifest.webmanifest', 'docs', 'test']) {
     assert.equal(files.includes(file), false);
   }
+  assert.deepEqual((await readdir(join(output, 'screens'))).sort(),
+    ['secureAccounts.js', 'secureCategories.js', 'secureWalletBalances.js', 'secureWallets.js']);
+  assert.deepEqual((await readdir(join(output, 'lib'))).sort(), ['auth.js', 'vendor']);
   await build({ output, env: testConfig });
   assert.match(await readFile(join(output, 'index.html'), 'utf8'), /connect-src https:\/\/api\.example\.test/);
   assert.match(await readFile(join(output, 'public-config.js'), 'utf8'), /email-confirmed/);
