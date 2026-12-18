@@ -2,6 +2,7 @@ import { createAuthClient } from './lib/auth.js';
 import { renderSecure } from './screens/secureAccounts.js';
 import config from './public-config.js';
 import { Capacitor, registerPlugin } from './capacitor-core.js';
+import { openNativeAuth } from './native-auth.js';
 
 const root = document.getElementById('view');
 if (Capacitor.getPlatform() === 'android' && Capacitor.isPluginAvailable('WeAbout')) {
@@ -37,8 +38,13 @@ if (!config) {
       getItem: () => JSON.stringify(config),
       setItem: () => { throw Error('Настройки сервиса задаются при сборке'); },
     };
-    const api = createAuthClient(buildStorage, sessionStorage, window.fetch.bind(window), config.confirmationUrl);
+    const native = await openNativeAuth(window.Capacitor, config.url);
+    const api = createAuthClient(buildStorage, native.storage, window.fetch.bind(window), config.confirmationUrl);
     await renderSecure(root, api, { publicApp: true });
+    await native.watchEmailReturn(() => {
+      const status = root.querySelector('[role=status]');
+      if (status && !api.session()) status.textContent = 'Если почта подтверждена, войдите с паролем.';
+    }).catch(() => {});
   } catch {
     message('Не удалось открыть приложение. Закройте его и попробуйте снова.');
   }

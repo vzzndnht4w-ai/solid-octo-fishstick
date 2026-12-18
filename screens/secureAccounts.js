@@ -231,10 +231,11 @@ export async function renderSecure(root, api, { publicApp = false } = {}) {
       if (act === 'logout') {
         paint('', 'Завершаем сеанс…');
         const logout = api.logout();
+        if (publicApp) await logout;
         user = pair = trashed = null; entries = []; scope = 'personal';
         authMode = 'login';
         signedOut('Вы вышли из аккаунта.');
-        await logout;
+        if (!publicApp) await logout;
         return;
       }
       if (act === 'personal' || act === 'shared') {

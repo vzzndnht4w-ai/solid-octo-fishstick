@@ -39,7 +39,7 @@ export async function build({ env = process.env, output = join(mobile, 'www') } 
     await mkdir(dirname(target), { recursive: true });
     await copyFile(join(root, file), target);
   }
-  await copyFile(join(mobile, 'public-start.js'), join(output, 'public-start.js'));
+  for (const file of ['public-start.js', 'native-auth.js']) await copyFile(join(mobile, file), join(output, file));
   await copyFile(join(mobile, 'node_modules/@capacitor/core/dist/index.js'), join(output, 'capacitor-core.js'));
   await copyFile(join(mobile, 'node_modules/@capacitor/core/LICENSE'), join(output, 'CAPACITOR-LICENSE.txt'));
   await writeFile(join(output, 'index.html'), template.replace('__WE_CONNECT__', config?.url ?? "'none'"));

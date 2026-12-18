@@ -1,1 +1,8 @@
 /www/
+
+*.mobileprovision
+*.p12
+*.p8
+*.ipa
+*.xcarchive/
+__pycache__/

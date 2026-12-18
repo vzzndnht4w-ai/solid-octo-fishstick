@@ -26,6 +26,15 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
+            <!-- Return hint only: confirmation is handled on the HTTPS page. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="${applicationId}.auth" android:host="auth"
+                      android:path="/email-confirmed" />
+            </intent-filter>
+
         </activity>
 
     </application>
