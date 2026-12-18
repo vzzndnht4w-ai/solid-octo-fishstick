@@ -46,17 +46,20 @@ export function createGoalScreen({root,rpc,render,userId,canShare}) {
     show((saved ? saved + ' ' : '') + 'Цели пока не подключены. Попросите администратора обновить SQL отдельных аккаунтов.');
     focus('[role=status]');
   }
-  async function load(saved = '') {
+  async function load(saved = '',current = () => true) {
     goals = null;
     show(saved || 'Загружаем цели…');
+    if (!saved) focus('#sa-goals-title');
     try {
       const records = await rpc('goal_list');
+      if (!current()) return;
       if (!Array.isArray(records)) throw Error('Не удалось прочитать список целей.');
       goals = records.filter(g => g && validTarget(g.target) &&
         (g.scope === 'shared' && canShare() || g.scope === 'personal' && g.owner === userId()));
       show(saved);
       focus('#sa-goals-title');
     } catch (e) {
+      if (!current()) return;
       if (e?.status === 404) return unavailable(saved);
       if (saved && e?.status === 401) throw Object.assign(e,{goalRecorded:saved + ' '});
       if (!saved) throw e;
@@ -72,10 +75,11 @@ export function createGoalScreen({root,rpc,render,userId,canShare}) {
     focus('[name=name]');
   }
   const own = id => goals?.find(g => g.id === id && g.scope === scope && g.owner === userId());
-  async function action(act,id) {
-    if (act === 'goal-refresh') return load();
+  async function action(act,id,current) {
+    if (act === 'goal-refresh') return load('',current);
     if (act === 'goal-personal' || act === 'goal-shared') {
       scope = act.slice(5);
+      if (!goals) return load('',current);
       show(); focus(`[data-act=${act}]`); return;
     }
     if (act === 'goal-cancel') { show(); focus('#sa-goals-title'); return; }
@@ -100,6 +104,6 @@ export function createGoalScreen({root,rpc,render,userId,canShare}) {
       p_scope:scope,p_name:name,p_target:target,p_deadline:values.deadline || null,p_expected:previous?.revision ?? null});
     return load('Цель сохранена.');
   }
-  return {open:start => { scope = start === 'shared' ? 'shared' : 'personal'; return load(); },
+  return {open:(start,current) => { scope = start === 'shared' ? 'shared' : 'personal'; return load('',current); },
     action,save,unavailable,reset:() => { goals = null; scope = 'personal'; }};
 }

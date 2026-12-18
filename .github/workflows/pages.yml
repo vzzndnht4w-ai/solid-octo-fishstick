@@ -18,6 +18,9 @@ jobs:
       - run: npm test
       - run: npm run test:db
       - run: node test/schedules.pglite.mjs
+      - run: node test/purchase-plans.pglite.mjs
+      - run: node test/pair-habits.pglite.mjs
+      - run: node test/financial-date.pglite.mjs
   browser:
     runs-on: ubuntu-latest
     env:
@@ -37,9 +40,14 @@ jobs:
       - run: python test/secure-categories-browser.py
       - run: python test/secure-history-browser.py
       - run: python test/secure-shell-browser.py
+      - run: python test/secure-slow-navigation-browser.py
       - run: python test/secure-forecast-browser.py
       - run: python test/secure-goals-browser.py
       - run: python test/secure-schedules-browser.py
+      - run: python test/purchase-plans-browser.py
+      - run: python test/secure-challenges-browser.py
+      - run: python test/secure-financial-date-browser.py
+      - run: python test/secure-reports-browser.py
   database-concurrency:
     runs-on: ubuntu-24.04
     steps:

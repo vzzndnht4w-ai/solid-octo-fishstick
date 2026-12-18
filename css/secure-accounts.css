@@ -95,3 +95,7 @@
 .sa-shell .sa-plan-hub .tx small { display:inline; max-inline-size:none; text-align:start; line-height:inherit; }
 .sa-shell .sa-plan-hub .tx [data-when-disabled] { display:none; }
 .sa-shell .sa-plan-hub button.tx:disabled [data-when-disabled] { display:inline; }
+
+.secure .sa-report-details[open] { grid-template-columns:minmax(0,1fr); }
+.secure .sa-report-table { overflow-x:auto; }
+.secure .sa-report-table :is(td,th) { padding-inline:4px; white-space:nowrap; }

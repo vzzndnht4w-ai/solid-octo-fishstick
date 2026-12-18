@@ -49,9 +49,10 @@ export function entryRequest(params, choice, current) {
 export function createWalletScreen({root, rpc, render, today, userId, canShare, canFeature}) {
   let wallets = null, transfers = null, pendingTransfer = null;
   const focus = selector => root.querySelector(selector)?.focus();
-  async function refreshWallets() {
+  async function refreshWallets(current = () => true) {
     wallets = null;
-    wallets = await fetchWallets(rpc, userId());
+    const records = await fetchWallets(rpc, userId());
+    if (current()) wallets = records;
   }
   function showWallets(notice = '') {
     dashboard(notice);
@@ -87,11 +88,12 @@ export function createWalletScreen({root, rpc, render, today, userId, canShare, 
         section('Общие счета', active.filter(w => w.scope === 'shared'), canShare() ? 'Общих счетов пока нет.' : 'Сначала создайте пару во вкладке «Общие».') +
         (archived.length ? section('Архив счетов', archived, '') : '') : ''}`, notice);
   }
-  async function load(notice = '') {
+  async function load(notice = '',current = () => true) {
     wallets = null;
     dashboard('Загружаем счета…');
-    await refreshWallets();
-    showWallets(notice);
+    if (!notice) focus('#sa-wallets-title');
+    await refreshWallets(current);
+    if (current()) showWallets(notice);
   }
   function editor(wallet) {
     const shared = canShare();
@@ -207,8 +209,8 @@ export function createWalletScreen({root, rpc, render, today, userId, canShare, 
       throw Object.assign(Error('Перевод записан, но история не обновилась. Нажмите «Обновить».', {cause:error}), {transferRecorded:true});
     }
   }
-  async function action(act, id) {
-    if (act === 'wallets' || act === 'wallet-refresh') return load();
+  async function action(act, id,current) {
+    if (act === 'wallets' || act === 'wallet-refresh') return load('',current);
     if (act === 'wallet-cancel') return showWallets();
     if (act.startsWith('wallet-balance-')) return balance.action(act,id);
     if (act === 'wallet-transfers') return loadTransfers();

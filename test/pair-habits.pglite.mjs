@@ -1,0 +1,90 @@
+import {PGlite} from '@electric-sql/pglite';
+import {readFileSync} from 'node:fs';
+import {randomUUID} from 'node:crypto';
+import assert from 'node:assert/strict';
+const db=new PGlite(), user=i=>'00000000-0000-0000-0000-00000000000'+i;
+const sql=name=>readFileSync(new URL('../docs/'+name+'.sql',import.meta.url),'utf8');
+await db.exec(`create role authenticated; create role anon; create schema auth;
+create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz,
+  phone text,phone_confirmed_at timestamptz,is_anonymous boolean not null default false);
+create function auth.uid() returns uuid language sql stable as $$
+  select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
+insert into auth.users(id,email,email_confirmed_at)
+select ('00000000-0000-0000-0000-00000000000'||i)::uuid, i||'@example.test', case when i<5 then now() end
+from generate_series(1,5) i;`);
+await db.exec(sql('accounts-auth')); await db.exec(sql('accounts-auth-phone'));
+await db.exec(sql('accounts-auth-challenges')); await db.exec(sql('accounts-auth-challenges'));
+const login=i=>db.exec(`reset role; set role authenticated; set request.jwt.claim.sub='${user(i)}'`);
+const rpc=async(name,params=[])=> (await db.query('select public.we_'+name+'('+params.map((_,i)=>'$'+(i+1)).join(',')+') as data',params)).rows[0].data;
+const list=()=>rpc('challenge_list');
+const create=(id,kind,roster)=>rpc('challenge_create',[id,kind,roster]);
+const mark=(id,day,roster)=>rpc('challenge_mark',[id,day,roster]);
+const cafe=randomUUID(), weekend=randomUUID();
+await db.exec('set role anon');
+await assert.rejects(list(),{code:'42501'});
+await assert.rejects(mark(cafe,'2028-02-26','x'),{code:'42501'});
+await login(5); await assert.rejects(list(),{code:'42501'});
+await login(1);
+assert.deepEqual((await list()).challenges,[]);
+assert.equal((await list()).roster,null);
+await assert.rejects(create(cafe,'cafe',null),{code:'42501'});
+const pair=await rpc('pair_create'), invite=await rpc('pair_invite');
+assert.equal((await list()).roster,null,'one occupied seat is not a two-person challenge');
+await login(2);
+assert.deepEqual(await rpc('pair_join',[invite]),{id:pair.id,members:2});
+const {roster,day}=await list();
+assert.match(roster,/^[0-9a-f]{64}$/);
+await login(1); assert.equal((await list()).roster,roster);
+await rpc('entry_save',[null,'2028-02-01',100,'income','Существующая проводка','shared']);
+const before=await rpc('entry_list');
+for(const table of ['habit_challenges','habit_marks'])
+  await assert.rejects(db.exec('select * from we_private.'+table),{code:'42501'});
+await assert.rejects(create(cafe,'piggy52',roster),{code:'22023'});
+await assert.rejects(create(cafe,'cafe','0'.repeat(64)),{code:'42501'});
+assert.equal(await create(cafe,'cafe',roster),cafe);
+assert.equal(await create(cafe,'cafe',roster),cafe);
+await assert.rejects(create(cafe,'nocash',roster),{code:'PT409'});
+await assert.rejects(create(randomUUID(),'cafe',roster),{code:'PT409'});
+assert.equal(await create(weekend,'weekend',roster),weekend);
+const date=d=>new Date(Date.parse(day+'T00:00:00Z')+d*86400000).toISOString().slice(0,10);
+assert.deepEqual((await list()).challenges.find(c=>c.id===cafe),
+  {id:cafe,kind:'cafe',start_date:day,end_date:date(6),created_by_me:true,days:[]});
+await assert.rejects(mark(cafe,date(-1),roster),{code:'22023'});
+await assert.rejects(mark(cafe,date(1),roster),{code:'22023'});
+await assert.rejects(mark(cafe,day,'x'),{code:'42501'});
+assert.deepEqual(await mark(cafe,day,roster),{id:cafe,day});
+assert.deepEqual(await mark(cafe,day,roster),{id:cafe,day});
+const dow=new Date(day+'T00:00:00Z').getUTCDay();
+if(dow===0||dow===6) assert.deepEqual(await mark(weekend,day,roster),{id:weekend,day});
+else await assert.rejects(mark(weekend,day,roster),{code:'22023'});
+await login(2);
+assert.deepEqual((await list()).challenges.find(c=>c.id===cafe).days,[{day,mine:false,partner:true}]);
+await assert.rejects(create(randomUUID(),'cafe',roster),{code:'PT409'});
+assert.deepEqual(await mark(cafe,day,roster),{id:cafe,day});
+assert.deepEqual((await list()).challenges.find(c=>c.id===cafe).days,[{day,mine:true,partner:true}]);
+await login(3); await rpc('pair_create');
+assert.deepEqual((await list()).challenges,[]);
+await assert.rejects(mark(cafe,day,roster),{code:'42501'});
+await login(1);
+assert.deepEqual(await rpc('entry_list'),before);
+await db.exec('reset role');
+assert.equal((await db.query('select count(*)::int from we_private.habit_marks where challenge_id=$1',[cafe])).rows[0].count,2);
+// Synthetic earlier receipt: an accepted replay survives UTC rollover; a new old-day mark does not.
+await db.query('update we_private.habit_challenges set start_date=$1 where id=$2',[date(-2),cafe]);
+await db.query('insert into we_private.habit_marks(challenge_id,actor,day) values($1,$2,$3)',[cafe,user(1),date(-1)]);
+await login(1); assert.deepEqual(await mark(cafe,date(-1),roster),{id:cafe,day:date(-1)});
+await login(2); await assert.rejects(mark(cafe,date(-1),roster),{code:'22023'});
+// Replacement is fixture-only: no client RPC can remove a member. Old roster no longer reads or writes.
+await db.exec('reset role'); await db.query('delete from we_private.members where user_id=$1',[user(2)]);
+await login(1); const replacement=await rpc('pair_invite');
+await login(4); assert.deepEqual(await rpc('pair_join',[replacement]),{id:pair.id,members:2});
+const newList=await list();
+assert.notEqual(newList.roster,roster);
+assert.deepEqual(newList.challenges,[]);
+await assert.rejects(mark(cafe,day,newList.roster),{code:'42501'});
+await login(1);
+assert.deepEqual((await list()).challenges,[]);
+await assert.rejects(mark(cafe,day,roster),{code:'42501'});
+await login(2); assert.equal((await list()).roster,null);
+await db.close();
+console.log('PASS: two verified members, outsider and roster replacement, UTC validity, immutable finance, idempotent marks');

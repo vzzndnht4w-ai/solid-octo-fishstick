@@ -3,12 +3,16 @@ import { normalizePhone, phoneCooldownMs } from '../lib/auth.js';
 import { createWalletScreen, entryRequest, fetchWallets, walletBalance, walletField } from './secureWallets.js';
 import { createBudgetScreen } from './secureBudgets.js';
 import { createForecastScreen } from './secureForecast.js';
+import { createReportsScreen } from './secureReports.js';
 import { categorizedEntryRequest, categoryField, createCategoryScreen, fetchCategories } from './secureCategories.js';
 import { historyEntries, mountHistory } from './secureHistory.js';
 import { featureLabels, normalizeFeatures, rpcFeature } from './secureFeatures.js';
 import { ic } from '../icons.js';
 import { createGoalScreen } from './secureGoals.js';
+import { createFinancialDateScreen } from './secureFinancialDate.js';
+import { createChallengeScreen } from './secureChallenges.js';
 import { createScheduleScreen } from './secureSchedules.js';
+import { createPurchasePlanScreen } from './securePurchasePlans.js';
 import { secureDock, secureHeader, securePlanGroups, secureStatement, summarizeWallets } from './secureShell.js';
 
 const esc = v => String(v ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"','&quot;');
@@ -18,6 +22,14 @@ const today = () => {
 };
 
 const trashDate = new Intl.DateTimeFormat('ru-RU', {dateStyle:'short', timeStyle:'short'});
+const keepReading = () => true;
+// These handlers only read or change the view. Server mutations never enter this set.
+const ROUTE_READS = new Set(['home','operations','plans','refresh','personal','shared',
+  'goals','goal-back','goal-refresh','goal-personal','goal-shared',
+  'schedules','recurring','schedule-back','schedule-refresh','schedule-personal','schedule-shared',
+  'wallets','wallet-refresh','new','new-income','edit','cancel']);
+const ROUTE_TOP = new Set(['home','operations','plans','wallets','goals','goal-back',
+  'schedules','recurring','schedule-back','forecast','stats','pair-plans','financial-date','challenges']);
 
 // we_entry_list supplies active income/expense rows with individually safe integer amounts.
 // Their combined value need not be a safe Number. An unreadable row must not become a zero.
@@ -35,10 +47,11 @@ export function entryNetMinor(rows) {
 export async function renderSecure(root, api) {
   let user, pair, entries = [], trashed = null, scope = 'personal', busy = false;
   let page = 'home', balanceHidden = false, verifiedBalance = null, balanceRead = 0;
+  let activeRun = null, journalReady = false;
   const nav = root.ownerDocument?.getElementById('tabs');
-  const PLAN_SCREENS = new Set(['budgets','forecast','goals','schedules','recurring']);
+  const PLAN_SCREENS = new Set(['budgets','forecast','goals','schedules','recurring','pair-plans','financial-date','challenges','stats']);
   let scheduleRoute = 'schedules';
-  const CLIENT_PLANS = new Set(['forecast']);
+  const CLIENT_PLANS = new Set(['forecast','stats']);
   let authMode = 'login', authMethod = 'email', pendingPhone = '', smsAllowedAt = 0, resendTimer;
   let phoneStatus = 'unknown', phoneCheck = 0;
   let features = normalizeFeatures(), featureState = 'checking', featureCheck = 0;
@@ -114,6 +127,11 @@ export async function renderSecure(root, api) {
     render:(content,notice) => paint(areas() + content,notice),});
   const goalScreen = createGoalScreen({root,rpc,render:paint,userId:() => user?.id,canShare:() => Boolean(pair)});
   const scheduleScreen = createScheduleScreen({root,rpc,render:paint,today,userId:() => user?.id,canShare:() => Boolean(pair)});
+  const purchasePlanScreen = createPurchasePlanScreen({root,rpc,render:paint});
+  const challengeScreen = createChallengeScreen({root,rpc,render:paint});
+  const dateScreen = createFinancialDateScreen({root,rpc,render:paint,today,available:() => canFeature('financial-date'),userId:() => user?.id});
+  const reportsScreen = createReportsScreen({root,rpc,today,userId:() => user?.id,canShare:() => Boolean(pair),canFeature,
+    render:(content,notice) => paint(areas(scope,'stats-') + content,notice),});
   function returnToPlan(action) {
     page = 'plans';
     plans();
@@ -253,13 +271,16 @@ export async function renderSecure(root, api) {
     clearTimeout(resendTimer);
     resetFeatures();
     void checkFeatures();
-    await load();
-    root.querySelector('#sa-title')?.focus();
+    // Authentication is complete; only the initial journal read can now be interrupted.
+    const action = activeRun;
+    if (action) action.read = true;
+    root.removeAttribute('aria-busy');
+    await load('',() => activeRun === action,'#sa-title');
   }
-  function areas(selected = scope) {
+  function areas(selected = scope,prefix = '') {
     const buttons = [['personal', 'Личные'], ['shared', 'Общие']];
     return `<div class="sa-tabs sa-areas" role="group" aria-label="Область учёта">${buttons.map(([act, label]) =>
-      `<button data-act="${act}" aria-pressed="${act === selected}">${label}</button>`).join('')}</div>`;
+      `<button type="button" data-act="${prefix + act}" aria-pressed="${act === selected}" ${prefix && act === 'shared' && !pair ? 'disabled' : ''}>${label}</button>`).join('')}</div>`;
   }
   const entryAmount = t => (t.kind === 'income' ? '+' : '−') + formatMoney(t.amount);
   function entryHead(t) {
@@ -285,7 +306,7 @@ export async function renderSecure(root, api) {
       wallets:() => fetchWallets(rpc,user.id),categories:() => fetchCategories(rpc,user.id),row:entryRow});
   }
   function plans(notice = '') {
-    const enabled = feature => feature === 'forecast' ? scope === 'personal' || Boolean(pair) : canFeature(feature);
+    const enabled = feature => CLIENT_PLANS.has(feature) ? scope === 'personal' || Boolean(pair) : canFeature(feature);
     paint(securePlanGroups(PLAN_SCREENS,enabled,CLIENT_PLANS),notice);
   }
   function dashboard(notice = '') {
@@ -333,13 +354,19 @@ export async function renderSecure(root, api) {
     trashDashboard();
     root.querySelector('#sa-trash-title')?.focus();
   }
-  async function editor(t, fromHistory = false, defaultKind = 'expense') {
+  async function editor(t, fromHistory = false, defaultKind = 'expense', current = keepReading) {
     const checkWallets = canFeature('wallets'), checkCategories = canFeature('categories');
-    if (checkWallets || checkCategories) root.querySelector('[role=status]').textContent = 'Загружаем счета и категории…';
+    if (checkWallets || checkCategories) {
+      paint(`<section><h2 id="sa-entry-loading" tabindex="-1">${scope === 'shared' ? 'Общая операция' : 'Личная операция'}</h2>
+        <button type="button" data-act="cancel"${fromHistory ? ' data-return-history' : ''}${t ? ` data-id="${esc(t.id)}"` : ''}>Отмена</button></section>`,
+        'Загружаем счета и категории…');
+      root.querySelector('#sa-entry-loading')?.focus({preventScroll:true});
+    }
     const [walletResult,categoryResult] = await Promise.allSettled([
       checkWallets ? fetchWallets(rpc,user.id) : null,
       checkCategories ? fetchCategories(rpc,user.id) : null,
     ]);
+    if (!current()) return;
     if (!api.session()) throw Error('Сессия истекла. Войдите снова.');
     const wallets = canFeature('wallets') && walletResult.status === 'fulfilled' ? walletResult.value : null;
     const categories = canFeature('categories') && categoryResult.status === 'fulfilled' ? categoryResult.value : null;
@@ -365,38 +392,62 @@ export async function renderSecure(root, api) {
     paintCategory();
     root.querySelector('[name=amount]').focus();
   }
-  async function load(notice = '') {
+  async function load(notice = '', current = keepReading, focusAt = '') {
     trashed = null;
-    paint('<button data-act="refresh">Повторить загрузку</button>', 'Загружаем операции…');
-    [pair, entries] = await Promise.all([rpc('pair_state'), rpc('entry_list')]);
+    journalReady = false;
+    entries = [];
+    paint(areas() + '<button type="button" data-act="refresh">Повторить загрузку</button>', 'Загружаем операции…');
+    if (focusAt) root.querySelector(focusAt)?.focus({preventScroll:true});
+    const [nextPair, rows] = await Promise.all([rpc('pair_state'), rpc('entry_list')]);
+    if (!current()) return;
+    if (!Array.isArray(rows)) throw Error('Не удалось прочитать журнал. Повторите загрузку.');
+    [pair, entries] = [nextPair, rows];
+    journalReady = true;
     dashboard(notice);
+    if (focusAt) root.querySelector(focusAt)?.focus({preventScroll:true});
   }
-  async function run(fn) {
-    if (busy) return;
+  async function run(fn, {read = false, interrupt = read} = {}) {
+    if (activeRun && !(interrupt && activeRun.read)) {
+      if (interrupt) {
+        const status = root.querySelector('[role=status]');
+        if (status) status.textContent = 'Завершаем текущее действие. Попробуйте переключиться после подтверждения.';
+      }
+      return;
+    }
+    const action = {read};
+    const current = () => activeRun === action;
+    activeRun = action;
     busy = true;
-    root.setAttribute('aria-busy','true');
-    try { await fn(); }
+    if (read) root.removeAttribute('aria-busy');
+    else root.setAttribute('aria-busy','true');
+    try { await fn(current); }
     catch (e) {
+      if (!current()) return;
       if (user && !api.session()) {
-        user = pair = trashed = null; entries = []; scope = 'personal'; page = 'home';
+        user = pair = trashed = null; entries = []; scope = 'personal'; page = 'home'; journalReady = false;
         verifiedBalance = null; balanceHidden = false;
         resetFeatures();
         walletScreen.reset();
         categoryScreen.reset();
         budgetScreen.reset();
         forecastScreen.reset();
+        reportsScreen.reset();
         goalScreen.reset();
         scheduleScreen.reset();
+        challengeScreen.reset();
+        dateScreen.reset();
+        purchasePlanScreen.reset();
         authMode = 'login';
         const saved = e.balanceRecorded ? 'Корректировка записана. ' : e.transferRecorded ? 'Перевод записан. '
-          : e.budgetRecorded ? 'Месячный лимит сохранён. ' : e.goalRecorded || '';
+          : e.budgetRecorded ? 'Месячный лимит сохранён. ' : e.financialDateRecorded ? 'Изменение встречи сохранено. '
+          : e.goalRecorded || (e.purchasePlanRecorded ? e.purchasePlanRecorded + ' ' : '');
         return signedOut(saved + 'Сессия истекла. Войдите снова.');
       }
       root.querySelector('[role=status]').textContent = '';
       const alert = root.querySelector('[role=alert]');
       alert.textContent = e.message || 'Ошибка соединения. Повторите попытку.';
       alert.focus();
-    } finally { busy = false; root.removeAttribute('aria-busy'); }
+    } finally { if (current()) { activeRun = null; busy = false; root.removeAttribute('aria-busy'); } }
   }
   root.onclick = e => {
     const choice = e.target.closest('[data-auth-mode],[data-auth-method],[data-phone-change],[data-phone-resend],[data-phone-check]');
@@ -422,23 +473,30 @@ export async function renderSecure(root, api) {
     }
     const b = e.target.closest('[data-act]');
     if (!b || !user || b.disabled) return;
-    if (b.dataset.act === 'feature-refresh') { if (!busy) void checkFeatures(); return; }
-    run(async () => {
-      const act = b.dataset.act;
-      const menu = b.closest('.sa-account-menu');
+    const act = b.dataset.act;
+    if (act === 'feature-refresh') { if (!activeRun || activeRun.read) void checkFeatures(); return; }
+    const read = ROUTE_READS.has(act);
+    run(async current => {
+      const moveTop = ROUTE_TOP.has(act);
+      const menu = b.closest('.sa-account-menu') || (moveTop && root.querySelector('.sa-account-menu[open]'));
       if (menu) menu.open = false;
+      if (moveTop) root.ownerDocument?.defaultView?.scrollTo(0,0);
       if (act === 'logout') {
         paint('', 'Завершаем сеанс…');
         const logout = api.logout();
-        user = pair = trashed = null; entries = []; scope = 'personal'; page = 'home';
+        user = pair = trashed = null; entries = []; scope = 'personal'; page = 'home'; journalReady = false;
         verifiedBalance = null; balanceHidden = false;
         resetFeatures();
         walletScreen.reset();
         categoryScreen.reset();
         budgetScreen.reset();
         forecastScreen.reset();
+        reportsScreen.reset();
         goalScreen.reset();
         scheduleScreen.reset();
+        challengeScreen.reset();
+        dateScreen.reset();
+        purchasePlanScreen.reset();
         authMode = 'login';
         signedOut('Вы вышли из аккаунта.');
         await logout;
@@ -446,8 +504,9 @@ export async function renderSecure(root, api) {
       }
       if (act === 'home' || act === 'operations' || act === 'plans') {
         page = act;
+        if (!journalReady && page !== 'plans') return load('',current,'#sa-title');
         dashboard();
-        root.querySelector('#sa-title')?.focus();
+        root.querySelector('#sa-title')?.focus({preventScroll:true});
         return;
       }
       if (act === 'toggle-balance' && verifiedBalance && canFeature('wallets')) {
@@ -462,41 +521,78 @@ export async function renderSecure(root, api) {
       if (act === 'personal' || act === 'shared') {
         scope = act;
         if (page === 'wallets') page = 'home';
-        await load();
-        root.querySelector(`[data-act=${act}]`)?.focus();
-        return;
+        return load('',current,`[data-act=${act}]`);
       }
       if (act === 'wallets' || act.startsWith('wallet-')) {
         page = 'wallets';
-        return walletScreen.action(act,b.dataset.id);
+        return walletScreen.action(act,b.dataset.id,current);
       }
       if (act === 'categories') return categoryScreen.open(scope);
       if (act === 'category-back') { dashboard(); root.querySelector('[data-act=categories]')?.focus(); return; }
       if (act.startsWith('category-')) return categoryScreen.action(act,b.dataset.id);
+      if (act === 'stats' || act === 'stats-refresh') return reportsScreen.open(scope,act === 'stats-refresh');
+      if (act === 'stats-personal' || act === 'stats-shared') {
+        const next = act === 'stats-personal' ? 'personal' : 'shared';
+        if (next === scope || next === 'shared' && !pair) return;
+        scope = next;
+        await reportsScreen.open(scope);
+        root.querySelector(`[data-act=${act}]`)?.focus();
+        return;
+      }
+      if (act === 'stats-back') return returnToPlan('stats');
       if (act === 'forecast' || act === 'forecast-refresh') return forecastScreen.open(scope);
       if (act === 'forecast-back') { plans(); root.querySelector('[data-act=forecast]')?.focus(); return; }
       if (act === 'budgets') return budgetScreen.open(scope);
       if (act === 'budget-back') { dashboard(); root.querySelector('[data-act=budgets]')?.focus(); return; }
       if (act.startsWith('budget-')) return budgetScreen.action(act,b.dataset.id);
-      if (act === 'goals' && canFeature('goals')) { page = 'plans'; return goalScreen.open(scope); }
+      if (act === 'goals' && canFeature('goals')) { page = 'plans'; return goalScreen.open(scope,current); }
       if (act === 'goal-back') return returnToPlan('goals');
-      if (act === 'goal-cancel') return goalScreen.action(act,b.dataset.id);
+      if (act === 'goal-cancel') return goalScreen.action(act,b.dataset.id,current);
       if (act === 'goal-refresh' && !canFeature('goals')) {
         await checkFeatures();
+        if (!current()) return;
         if (!canFeature('goals')) return goalScreen.unavailable();
       }
-      if (act.startsWith('goal-') && canFeature('goals')) return goalScreen.action(act,b.dataset.id);
+      if (act.startsWith('goal-') && canFeature('goals')) return goalScreen.action(act,b.dataset.id,current);
       if ((act === 'schedules' || act === 'recurring') && canFeature('schedules')) {
         page = 'plans'; scheduleRoute = act;
-        return scheduleScreen.open(scope,act === 'recurring' ? 'monthly' : 'calendar');
+        return scheduleScreen.open(scope,act === 'recurring' ? 'monthly' : 'calendar',current);
       }
       if (act === 'schedule-back') return returnToPlan(scheduleRoute);
-      if (act === 'schedule-cancel') return scheduleScreen.action(act,b.dataset.id);
+      if (act === 'schedule-cancel') return scheduleScreen.action(act,b.dataset.id,current);
       if (act === 'schedule-refresh' && !canFeature('schedules')) {
         await checkFeatures();
+        if (!current()) return;
         if (!canFeature('schedules')) return scheduleScreen.unavailable();
       }
-      if (act.startsWith('schedule-') && canFeature('schedules')) return scheduleScreen.action(act,b.dataset.id);
+      if (act.startsWith('schedule-') && canFeature('schedules')) return scheduleScreen.action(act,b.dataset.id,current);
+      if (act === 'pair-plans') {
+        if (!canFeature('purchase_plans')) return;
+        page = 'plans';
+        return purchasePlanScreen.open();
+      }
+      if (act === 'purchase-plan-back') return returnToPlan('pair-plans');
+      if (act === 'purchase-plan-cancel') return purchasePlanScreen.action(act,b.dataset.id);
+      if (act === 'purchase-plan-refresh' && !canFeature('purchase_plans')) await checkFeatures();
+      if (act.startsWith('purchase-plan-')) {
+        if (!canFeature('purchase_plans')) throw Error('Планы покупок пока недоступны. Проверьте подключение дополнительных разделов.');
+        return purchasePlanScreen.action(act,b.dataset.id);
+      }
+      if (act === 'financial-date-back') return returnToPlan('financial-date');
+      if (act === 'financial-date' && canFeature('financial-date')) { page = 'plans'; return dateScreen.open(); }
+      if (act === 'financial-date-refresh' && !canFeature('financial-date')) {
+        await checkFeatures();
+        if (!canFeature('financial-date')) return dateScreen.unavailable();
+      }
+      if (act.startsWith('financial-date-') && canFeature('financial-date')) return dateScreen.action(act,b.dataset.id);
+      if (act === 'challenges' && canFeature('challenges')) { page = 'plans'; return challengeScreen.open(); }
+      if (act === 'challenge-back') return returnToPlan('challenges');
+      if (act === 'challenge-cancel') return challengeScreen.action(act,b.dataset.id);
+      if (act === 'challenge-refresh' && !canFeature('challenges')) {
+        await checkFeatures();
+        if (!canFeature('challenges')) return challengeScreen.unavailable();
+      }
+      if (act.startsWith('challenge-') && canFeature('challenges')) return challengeScreen.action(act,b.dataset.id);
       if (act === 'history') { page = 'operations'; return searchHistory(); }
       if (act === 'history-back') { dashboard(); root.querySelector('[data-act=history]')?.focus(); return; }
       if (act === 'trash' || act === 'trash-refresh') return loadTrash();
@@ -511,8 +607,9 @@ export async function renderSecure(root, api) {
       }
       if (act === 'cancel') {
         const form = b.closest('form[data-form=save]');
-        const id = form?.dataset.id;
-        const fromHistory = form?.hasAttribute('data-return-history');
+        const id = form?.dataset.id || b.dataset.id;
+        const fromHistory = form?.hasAttribute('data-return-history') || b.hasAttribute('data-return-history');
+        if (!journalReady && page !== 'plans') return load('',current,'#sa-title');
         dashboard();
         const target = fromHistory ? root.querySelector('[data-act=history]') : id
           ? [...root.querySelectorAll('[data-act=edit]')].find(button => button.dataset.id === id)
@@ -523,7 +620,7 @@ export async function renderSecure(root, api) {
       if (act === 'new' || act === 'new-income') {
         if (scope === 'shared' && !pair) return;
         if (page !== 'home' && page !== 'operations') page = 'operations';
-        return editor(undefined,false,act === 'new-income' ? 'income' : 'expense');
+        return editor(undefined,false,act === 'new-income' ? 'income' : 'expense',current);
       }
       if (act === 'invite') {
         const code = await rpc('pair_invite');
@@ -534,7 +631,7 @@ export async function renderSecure(root, api) {
       if (act === 'edit' || act === 'to-trash') {
         const t = entries.find(t => t.id === b.dataset.id && t.owner === user.id);
         if (!t) return;
-        if (act === 'edit') return editor(t, Boolean(b.closest('[data-history-results]')));
+        if (act === 'edit') return editor(t, Boolean(b.closest('[data-history-results]')),'expense',current);
         const shared = t.scope === 'shared' ? 'Партнёр тоже перестанет её видеть. ' : '';
         if (!confirm(`Переместить «${t.title}» на ${formatMoney(t.amount)} в корзину?
 
@@ -546,8 +643,8 @@ ${shared}Операцию можно восстановить в течение 
         root.querySelector('[role=status]')?.focus();
         return;
       }
-      await load();
-    });
+      await load('',current,act === 'refresh' ? '#sa-title' : '');
+    },{read,interrupt:read || act === 'logout'});
   };
   root.onkeydown = e => {
     if (e.key !== 'Escape') return;
@@ -595,6 +692,16 @@ ${shared}Операцию можно восстановить в течение 
         case 'schedule-save':
           if (!canFeature('schedules')) throw Error('Календарь пока недоступен. Проверьте подключение дополнительных разделов.');
           return scheduleScreen.save(f,values);
+        case 'purchase-plan-save':
+          if (!canFeature('purchase_plans')) throw Error('Планы покупок пока недоступны. Проверьте подключение дополнительных разделов.');
+          return purchasePlanScreen.save(f,values);
+        case 'financial-date-save':
+        case 'financial-date-note':
+          if (!canFeature('financial-date')) throw Error('Финансовое свидание пока недоступно. Проверьте подключение дополнительных разделов.');
+          return dateScreen.save(f,values);
+        case 'challenge-create':
+          if (!canFeature('challenges')) throw Error('Челленджи пока недоступны. Проверьте подключение дополнительных разделов.');
+          return challengeScreen.save(f,values);
         case 'category-save': return categoryScreen.save(f,values);
         case 'budget-save': return budgetScreen.save(f,values);
         case 'save': {
