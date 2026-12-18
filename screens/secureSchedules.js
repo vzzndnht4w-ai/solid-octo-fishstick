@@ -47,15 +47,18 @@ export function createScheduleScreen({root,rpc,render,today,userId,canShare}) {
     show((notice?notice+' ':'')+'Календарь пока не подключён. Попросите администратора обновить SQL отдельных аккаунтов.');
     focus('[role=status]');
   }
-  async function load(saved='') {
+  async function load(saved='',current=()=>true) {
     records=null; show(saved || 'Загружаем календарь…');
+    if(!saved) focus('#sa-schedules-title');
     try {
       const result=await rpc('schedule_list');
+      if(!current()) return;
       if(!Array.isArray(result)) throw Error('Не удалось прочитать планы. Обновите календарь.');
       records=result.filter(r=>isScheduleRecord(r) &&
         (r.scope==='personal' && r.owner===userId() || r.scope==='shared' && canShare()));
       show(saved); focus(saved?'[role=status]':'#sa-schedules-title');
     } catch (e) {
+      if(!current()) return;
       if(e?.status===404) return unavailable(saved);
       if(!saved || e?.status===401) throw e;
       show(saved+' Список не обновился. Нажмите «Обновить».');
@@ -82,18 +85,19 @@ export function createScheduleScreen({root,rpc,render,today,userId,canShare}) {
       </form></section>`); focus('[name=title]');
   }
   const own=id=>records?.find(r=>r.id===id && r.owner===userId() && r.scope===scope && (mode==='calendar' || r.cadence==='monthly'));
-  function open(originalScope,selection='calendar') {
+  function open(originalScope,selection='calendar',current) {
     mode=selection==='monthly'?'monthly':'calendar';
-    scope=originalScope==='shared'?'shared':'personal'; onlySubscriptions=false; return load();
+    scope=originalScope==='shared'?'shared':'personal'; onlySubscriptions=false; return load('',current);
   }
-  async function action(act,id) {
-    if(act==='schedule-refresh') return load();
+  async function action(act,id,current) {
+    if(act==='schedule-refresh') return load('',current);
     if(act==='schedule-cancel') { show(); focus('#sa-schedules-title'); return; }
-    if(!records) return;
     if(act==='schedule-personal' || act==='schedule-shared') {
       scope=act.slice(9); onlySubscriptions=false;
+      if(!records) return load('',current);
       show(); focus(`[data-act=${act}]`); return;
     }
+    if(!records) return;
     if(act==='schedule-all' || act==='schedule-subscriptions') {
       onlySubscriptions=act==='schedule-subscriptions'; show(); focus(`[data-act=${act}]`); return;
     }
