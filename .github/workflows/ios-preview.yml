@@ -1,4 +1,4 @@
-name: iOS simulator build
+name: iOS preview and device archive
 
 on:
   pull_request:
@@ -39,6 +39,7 @@ jobs:
           node-version: '22'
           package-manager-cache: false
       - run: npm ci --ignore-scripts
+      - run: python3 -m unittest discover -s scripts -p 'test_*.py'
       - run: npm test
       - run: npm run sync:ios
       - name: Build unsigned iOS Simulator app
@@ -54,6 +55,19 @@ jobs:
           ditto -c -k --sequesterRsrc --keepParent \
             "$RUNNER_TEMP/we-ios/Build/Products/Debug-iphonesimulator/App.app" \
             "$RUNNER_TEMP/we-money-ios-simulator.zip"
+      - name: Build and verify unsigned arm64 iPhoneOS archive
+        run: python3 scripts/build-ios.py unsigned --output "$RUNNER_TEMP/we-ios-device"
+      - name: Package unsigned device archive
+        run: |
+          ditto -c -k --sequesterRsrc --keepParent \
+            "$RUNNER_TEMP/we-ios-device/WeMoney.xcarchive" \
+            "$RUNNER_TEMP/we-money-ios-device-unsigned.zip"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: we-money-ios-device-unsigned
+          path: ${{ runner.temp }}/we-money-ios-device-unsigned.zip
+          if-no-files-found: error
+          retention-days: 7
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: we-money-ios-simulator
