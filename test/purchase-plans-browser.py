@@ -48,8 +48,9 @@ def check(browser, base):
         if name == "we_entry_list":
             return route.fulfill(json=[private_journal] if actor == "author" else [])
         if name == "we_client_features":
-            return route.fulfill(json={"wallets":True,"categories":True,"budgets":True,"goals":True,"schedules":True,
-                                       "purchase_plans":actor != "outsider" or migration})
+            return route.fulfill(json={"wallets":True,"transfers":True,"adjustments":True,"categories":True,"budgets":True,
+                                       "goals":True,"schedules":True,"purchase_plans":actor != "outsider" or migration,
+                                       "financial-date":actor != "outsider","challenges":True})
         if name in ("we_wallet_list","we_category_list","we_budget_list","we_goal_list","we_schedule_list"):
             return route.fulfill(json=[])
         if name == "we_purchase_plan_list":
@@ -123,7 +124,15 @@ def check(browser, base):
         expect(page.get_by_role("heading",name="Мы",exact=True)).to_be_focused()
         button(page,"Планы").click()
         expect(page.get_by_role("heading",name="Планы",exact=True)).to_be_focused()
-        expect(button(page,"Календарь платежей")).to_be_enabled()
+        for label in ("Прогноз до зарплаты","Бюджеты","Календарь платежей","Регулярные платежи","Цели","Челленджи","Итоги"):
+            expect(button(page,label)).to_be_enabled()
+        date = button(page,"Финансовое свидание")
+        if actor == "outsider":
+            expect(date).to_be_disabled()
+            expect(date).to_have_accessible_description("Еженедельное обсуждение финансов · Пока недоступно")
+        else:
+            expect(date).to_be_enabled()
+        assert not any(name.startswith(("we_challenge_", "we_financial_date_")) for _,name in reads)
         return context,page
 
     def open_plans(page):

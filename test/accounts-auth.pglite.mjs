@@ -91,7 +91,7 @@ await login(6);
 await assert.rejects(rpc('client_features'),{code:'42883'});
 assert.deepEqual(await rpc('entry_list'),beforeUpgradePartner);
 await db.exec('reset role');await db.exec(featureUpgrade);await db.exec(featureUpgrade);
-const noOptionalFeatures = {wallets:false,transfers:false,adjustments:false,categories:false,budgets:false,goals:false,schedules:false,purchase_plans:false};
+const noOptionalFeatures = {wallets:false,transfers:false,adjustments:false,categories:false,budgets:false,goals:false,schedules:false,purchase_plans:false,'financial-date':false,challenges:false};
 await login(1);assert.deepEqual(await rpc('client_features'),noOptionalFeatures);
 await login(6);assert.deepEqual(await rpc('client_features'),noOptionalFeatures);
 assert.deepEqual(await rpc('entry_list'),beforeUpgradePartner);
@@ -802,7 +802,7 @@ assert.equal((await rpc('entry_list')).find(e=>e.id===groupItem.id).category_id,
 await exact(groupCategoryWallet.id,-21);
 
 // The exact same availability RPC reports subsequently installed features, not row contents.
-const optionalFeatures = {wallets:true,transfers:true,adjustments:true,categories:true,budgets:true,goals:false,schedules:false,purchase_plans:false};
+const optionalFeatures = {wallets:true,transfers:true,adjustments:true,categories:true,budgets:true,goals:false,schedules:false,purchase_plans:false,'financial-date':false,challenges:false};
 assert.deepEqual(await rpc('client_features'),optionalFeatures);
 await login(6);assert.deepEqual(await rpc('client_features'),optionalFeatures);
 for (const i of [5,7,8,9]) {
@@ -837,4 +837,33 @@ await db.exec('revoke execute on function public.we_wallet_save(uuid,text,text,t
 await login(2);
 assert.deepEqual(await rpc('client_features'),{...noOptionalFeatures,goals:true,schedules:true});
 await db.exec('reset role; grant execute on function public.we_wallet_save(uuid,text,text,text) to authenticated');
+const challengeUpgrade = readFileSync(new URL('../docs/accounts-auth-challenges.sql',import.meta.url),'utf8');
+const purchaseUpgrade = readFileSync(new URL('../docs/accounts-auth-purchase-plans.sql',import.meta.url),'utf8');
+const dateUpgrade = readFileSync(new URL('../docs/accounts-auth-financial-date.sql',import.meta.url),'utf8');
+await db.exec('reset role');
+for (const upgrade of [purchaseUpgrade,challengeUpgrade,dateUpgrade]) {
+  await db.exec(upgrade);
+  await db.exec(upgrade);
+}
+const allFeatures = Object.fromEntries(Object.keys(noOptionalFeatures).map(feature => [feature,true]));
+await login(2);
+assert.deepEqual(await rpc('client_features'),allFeatures);
+// Scoped rollout: losing any one required EXECUTE disables just its section, not any other feature.
+// No feature flags are derived from populated tables or from the current user's role in a pair.
+for (const [feature,signature] of [
+  ['purchase_plans','public.we_purchase_plan_apply(uuid,uuid,integer,text,text,text)'],
+  ['challenges','public.we_challenge_mark(uuid,date,text)'],
+  ['financial-date','public.we_financial_date_list()'],
+  ['financial-date','public.we_financial_date_save(uuid,text,date,text,text,uuid)'],
+  ['financial-date','public.we_financial_date_note(uuid,text,text,text,uuid)'],
+  ['financial-date','public.we_financial_date_cancel(uuid,text,uuid)']
+]) {
+  await db.exec(`reset role; revoke execute on function ${signature} from authenticated`);
+  await login(2);
+  assert.deepEqual(await rpc('client_features'),{...allFeatures,[feature]:false});
+  assert.ok(Array.isArray(await rpc('entry_list')));
+  await db.exec(`reset role; grant execute on function ${signature} to authenticated`);
+}
+await login(2);
+assert.deepEqual(await rpc('client_features'),allFeatures);
 console.log('PASS');await db.close();

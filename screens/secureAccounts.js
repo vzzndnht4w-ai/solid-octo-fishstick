@@ -3,11 +3,14 @@ import { normalizePhone, phoneCooldownMs } from '../lib/auth.js';
 import { createWalletScreen, entryRequest, fetchWallets, walletBalance, walletField } from './secureWallets.js';
 import { createBudgetScreen } from './secureBudgets.js';
 import { createForecastScreen } from './secureForecast.js';
+import { createReportsScreen } from './secureReports.js';
 import { categorizedEntryRequest, categoryField, createCategoryScreen, fetchCategories } from './secureCategories.js';
 import { historyEntries, mountHistory } from './secureHistory.js';
 import { featureLabels, normalizeFeatures, rpcFeature } from './secureFeatures.js';
 import { ic } from '../icons.js';
 import { createGoalScreen } from './secureGoals.js';
+import { createFinancialDateScreen } from './secureFinancialDate.js';
+import { createChallengeScreen } from './secureChallenges.js';
 import { createScheduleScreen } from './secureSchedules.js';
 import { createPurchasePlanScreen } from './securePurchasePlans.js';
 import { secureDock, secureHeader, securePlanGroups, secureStatement, summarizeWallets } from './secureShell.js';
@@ -37,9 +40,9 @@ export async function renderSecure(root, api) {
   let user, pair, entries = [], trashed = null, scope = 'personal', busy = false;
   let page = 'home', balanceHidden = false, verifiedBalance = null, balanceRead = 0;
   const nav = root.ownerDocument?.getElementById('tabs');
-  const PLAN_SCREENS = new Set(['budgets','forecast','goals','schedules','recurring','pair-plans']);
+  const PLAN_SCREENS = new Set(['budgets','forecast','goals','schedules','recurring','pair-plans','financial-date','challenges','stats']);
   let scheduleRoute = 'schedules';
-  const CLIENT_PLANS = new Set(['forecast']);
+  const CLIENT_PLANS = new Set(['forecast','stats']);
   let authMode = 'login', authMethod = 'email', pendingPhone = '', smsAllowedAt = 0, resendTimer;
   let phoneStatus = 'unknown', phoneCheck = 0;
   let features = normalizeFeatures(), featureState = 'checking', featureCheck = 0;
@@ -116,6 +119,10 @@ export async function renderSecure(root, api) {
   const goalScreen = createGoalScreen({root,rpc,render:paint,userId:() => user?.id,canShare:() => Boolean(pair)});
   const scheduleScreen = createScheduleScreen({root,rpc,render:paint,today,userId:() => user?.id,canShare:() => Boolean(pair)});
   const purchasePlanScreen = createPurchasePlanScreen({root,rpc,render:paint});
+  const challengeScreen = createChallengeScreen({root,rpc,render:paint});
+  const dateScreen = createFinancialDateScreen({root,rpc,render:paint,today,available:() => canFeature('financial-date'),userId:() => user?.id});
+  const reportsScreen = createReportsScreen({root,rpc,today,userId:() => user?.id,canShare:() => Boolean(pair),canFeature,
+    render:(content,notice) => paint(areas(scope,'stats-') + content,notice),});
   function returnToPlan(action) {
     page = 'plans';
     plans();
@@ -258,10 +265,10 @@ export async function renderSecure(root, api) {
     await load();
     root.querySelector('#sa-title')?.focus();
   }
-  function areas(selected = scope) {
+  function areas(selected = scope,prefix = '') {
     const buttons = [['personal', 'Личные'], ['shared', 'Общие']];
     return `<div class="sa-tabs sa-areas" role="group" aria-label="Область учёта">${buttons.map(([act, label]) =>
-      `<button data-act="${act}" aria-pressed="${act === selected}">${label}</button>`).join('')}</div>`;
+      `<button type="button" data-act="${prefix + act}" aria-pressed="${act === selected}" ${prefix && act === 'shared' && !pair ? 'disabled' : ''}>${label}</button>`).join('')}</div>`;
   }
   const entryAmount = t => (t.kind === 'income' ? '+' : '−') + formatMoney(t.amount);
   function entryHead(t) {
@@ -287,7 +294,7 @@ export async function renderSecure(root, api) {
       wallets:() => fetchWallets(rpc,user.id),categories:() => fetchCategories(rpc,user.id),row:entryRow});
   }
   function plans(notice = '') {
-    const enabled = feature => feature === 'forecast' ? scope === 'personal' || Boolean(pair) : canFeature(feature);
+    const enabled = feature => CLIENT_PLANS.has(feature) ? scope === 'personal' || Boolean(pair) : canFeature(feature);
     paint(securePlanGroups(PLAN_SCREENS,enabled,CLIENT_PLANS),notice);
   }
   function dashboard(notice = '') {
@@ -387,12 +394,16 @@ export async function renderSecure(root, api) {
         categoryScreen.reset();
         budgetScreen.reset();
         forecastScreen.reset();
+        reportsScreen.reset();
         goalScreen.reset();
         scheduleScreen.reset();
+        challengeScreen.reset();
+        dateScreen.reset();
         purchasePlanScreen.reset();
         authMode = 'login';
         const saved = e.balanceRecorded ? 'Корректировка записана. ' : e.transferRecorded ? 'Перевод записан. '
-          : e.budgetRecorded ? 'Месячный лимит сохранён. ' : e.goalRecorded || (e.purchasePlanRecorded ? e.purchasePlanRecorded + ' ' : '');
+          : e.budgetRecorded ? 'Месячный лимит сохранён. ' : e.financialDateRecorded ? 'Изменение встречи сохранено. '
+          : e.goalRecorded || (e.purchasePlanRecorded ? e.purchasePlanRecorded + ' ' : '');
         return signedOut(saved + 'Сессия истекла. Войдите снова.');
       }
       root.querySelector('[role=status]').textContent = '';
@@ -440,8 +451,11 @@ export async function renderSecure(root, api) {
         categoryScreen.reset();
         budgetScreen.reset();
         forecastScreen.reset();
+        reportsScreen.reset();
         goalScreen.reset();
         scheduleScreen.reset();
+        challengeScreen.reset();
+        dateScreen.reset();
         purchasePlanScreen.reset();
         authMode = 'login';
         signedOut('Вы вышли из аккаунта.');
@@ -477,6 +491,16 @@ export async function renderSecure(root, api) {
       if (act === 'categories') return categoryScreen.open(scope);
       if (act === 'category-back') { dashboard(); root.querySelector('[data-act=categories]')?.focus(); return; }
       if (act.startsWith('category-')) return categoryScreen.action(act,b.dataset.id);
+      if (act === 'stats' || act === 'stats-refresh') return reportsScreen.open(scope,act === 'stats-refresh');
+      if (act === 'stats-personal' || act === 'stats-shared') {
+        const next = act === 'stats-personal' ? 'personal' : 'shared';
+        if (next === scope || next === 'shared' && !pair) return;
+        scope = next;
+        await reportsScreen.open(scope);
+        root.querySelector(`[data-act=${act}]`)?.focus();
+        return;
+      }
+      if (act === 'stats-back') return returnToPlan('stats');
       if (act === 'forecast' || act === 'forecast-refresh') return forecastScreen.open(scope);
       if (act === 'forecast-back') { plans(); root.querySelector('[data-act=forecast]')?.focus(); return; }
       if (act === 'budgets') return budgetScreen.open(scope);
@@ -513,6 +537,21 @@ export async function renderSecure(root, api) {
         if (!canFeature('purchase_plans')) throw Error('Планы покупок пока недоступны. Проверьте подключение дополнительных разделов.');
         return purchasePlanScreen.action(act,b.dataset.id);
       }
+      if (act === 'financial-date-back') return returnToPlan('financial-date');
+      if (act === 'financial-date' && canFeature('financial-date')) { page = 'plans'; return dateScreen.open(); }
+      if (act === 'financial-date-refresh' && !canFeature('financial-date')) {
+        await checkFeatures();
+        if (!canFeature('financial-date')) return dateScreen.unavailable();
+      }
+      if (act.startsWith('financial-date-') && canFeature('financial-date')) return dateScreen.action(act,b.dataset.id);
+      if (act === 'challenges' && canFeature('challenges')) { page = 'plans'; return challengeScreen.open(); }
+      if (act === 'challenge-back') return returnToPlan('challenges');
+      if (act === 'challenge-cancel') return challengeScreen.action(act,b.dataset.id);
+      if (act === 'challenge-refresh' && !canFeature('challenges')) {
+        await checkFeatures();
+        if (!canFeature('challenges')) return challengeScreen.unavailable();
+      }
+      if (act.startsWith('challenge-') && canFeature('challenges')) return challengeScreen.action(act,b.dataset.id);
       if (act === 'history') { page = 'operations'; return searchHistory(); }
       if (act === 'history-back') { dashboard(); root.querySelector('[data-act=history]')?.focus(); return; }
       if (act === 'trash' || act === 'trash-refresh') return loadTrash();
@@ -614,6 +653,13 @@ ${shared}Операцию можно восстановить в течение 
         case 'purchase-plan-save':
           if (!canFeature('purchase_plans')) throw Error('Планы покупок пока недоступны. Проверьте подключение дополнительных разделов.');
           return purchasePlanScreen.save(f,values);
+        case 'financial-date-save':
+        case 'financial-date-note':
+          if (!canFeature('financial-date')) throw Error('Финансовое свидание пока недоступно. Проверьте подключение дополнительных разделов.');
+          return dateScreen.save(f,values);
+        case 'challenge-create':
+          if (!canFeature('challenges')) throw Error('Челленджи пока недоступны. Проверьте подключение дополнительных разделов.');
+          return challengeScreen.save(f,values);
         case 'category-save': return categoryScreen.save(f,values);
         case 'budget-save': return budgetScreen.save(f,values);
         case 'save': {
