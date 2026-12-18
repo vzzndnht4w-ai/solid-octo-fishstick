@@ -4,6 +4,7 @@ import { createWalletScreen, entryRequest, fetchWallets, walletBalance, walletFi
 import { createBudgetScreen } from './secureBudgets.js';
 import { createForecastScreen } from './secureForecast.js';
 import { createReportsScreen } from './secureReports.js';
+import { createAnalysisScreen, createMonthlyCardsScreen } from './secureReportViews.js';
 import { categorizedEntryRequest, categoryField, createCategoryScreen, fetchCategories } from './secureCategories.js';
 import { historyEntries, mountHistory } from './secureHistory.js';
 import { featureLabels, normalizeFeatures, rpcFeature } from './secureFeatures.js';
@@ -22,6 +23,7 @@ const today = () => {
 };
 
 const trashDate = new Intl.DateTimeFormat('ru-RU', {dateStyle:'short', timeStyle:'short'});
+const JOURNAL_PAGE = 60;
 const keepReading = () => true;
 // These handlers only read or change the view. Server mutations never enter this set.
 const ROUTE_READS = new Set(['home','operations','plans','refresh','personal','shared',
@@ -49,9 +51,9 @@ export async function renderSecure(root, api) {
   let page = 'home', balanceHidden = false, verifiedBalance = null, balanceRead = 0;
   let activeRun = null, journalReady = false;
   const nav = root.ownerDocument?.getElementById('tabs');
-  const PLAN_SCREENS = new Set(['budgets','forecast','goals','schedules','recurring','pair-plans','financial-date','challenges','stats']);
+  const PLAN_SCREENS = new Set(['budgets','forecast','goals','schedules','recurring','pair-plans','financial-date','challenges','stats','insights','wrapped']);
   let scheduleRoute = 'schedules';
-  const CLIENT_PLANS = new Set(['forecast','stats']);
+  const CLIENT_PLANS = new Set(['forecast','stats','insights','wrapped']);
   let authMode = 'login', authMethod = 'email', pendingPhone = '', smsAllowedAt = 0, resendTimer;
   let phoneStatus = 'unknown', phoneCheck = 0;
   let features = normalizeFeatures(), featureState = 'checking', featureCheck = 0;
@@ -132,6 +134,11 @@ export async function renderSecure(root, api) {
   const dateScreen = createFinancialDateScreen({root,rpc,render:paint,today,available:() => canFeature('financial-date'),userId:() => user?.id});
   const reportsScreen = createReportsScreen({root,rpc,today,userId:() => user?.id,canShare:() => Boolean(pair),canFeature,
     render:(content,notice) => paint(areas(scope,'stats-') + content,notice),});
+  const reportDeps = {root,rpc,today,userId:() => user?.id,canShare:() => Boolean(pair)};
+  const analysisScreen = createAnalysisScreen({...reportDeps,
+    render:(content,notice) => paint(areas(scope,'insights-') + content,notice),});
+  const cardsScreen = createMonthlyCardsScreen({...reportDeps,
+    render:(content,notice,fullscreen) => paint(fullscreen ? content : areas(scope,'wrapped-') + content,notice,fullscreen),});
   function returnToPlan(action) {
     page = 'plans';
     plans();
@@ -291,6 +298,36 @@ export async function renderSecure(root, api) {
       <small>${esc(t.date)} · ${t.owner === user.id ? 'Вы' : 'Партнёр'}</small>
       ${t.owner === user.id ? `<div class="sa-row"><button data-act="edit" data-id="${esc(t.id)}" aria-label="Изменить: ${esc(t.title)} · ${esc(t.date)} · ${entryAmount(t)}">Изменить</button><button data-act="to-trash" data-id="${esc(t.id)}" aria-label="В корзину: ${esc(t.title)}">В корзину</button></div>` : ''}</article>`;
   }
+  // Keep the journal DOM bounded, even after many page turns. The source remains
+  // the full, already-authorized in-memory snapshot for search and totals.
+  const feedPositions = new WeakMap();
+  function journalPosition(list) {
+    let position = feedPositions.get(entries);
+    if (!position || position.scope !== scope || position.owner !== user.id || position.start >= list.length) {
+      position = {scope,owner:user.id,start:0};
+      feedPositions.set(entries,position);
+    }
+    return position;
+  }
+  function bindJournalPager(list,position) {
+    const feed = root.querySelector('.sa-feed');
+    const output = feed.querySelector('[data-feed-rows]');
+    const count = feed.querySelector('[data-feed-count]');
+    const back = feed.querySelector('[data-feed-back]');
+    const next = feed.querySelector('[data-feed-next]');
+    for (const [button,offset] of [[back,-JOURNAL_PAGE],[next,JOURNAL_PAGE]]) {
+      button.addEventListener('click',() => {
+        if (button.disabled || !feed.isConnected || activeRun && !activeRun.read) return;
+        const first = position.start += offset;
+        const end = Math.min(first + JOURNAL_PAGE,list.length);
+        output.innerHTML = list.slice(first,end).map(entryRow).join('');
+        count.textContent = `Записи ${first + 1}–${end} из ${list.length}`;
+        back.disabled = first === 0;
+        next.disabled = end === list.length;
+        count.focus({preventScroll:true});
+      });
+    }
+  }
   function recentEntry(t) {
     const details = `<span class="tile" aria-hidden="true">${ic(t.kind === 'income' ? 'coins' : 'card')}</span>
       <span class="mid"><b>${esc(t.title)}</b><span class="sub">${t.owner === user.id ? 'Вы' : 'Партнёр'}</span></span>
@@ -319,17 +356,25 @@ export async function renderSecure(root, api) {
       : pair.members === 1 ? '<section><h2>Пригласить партнёра</h2><button data-act="invite">Получить код</button><p id="sa-code" aria-live="polite"></p></section>' : '';
     const allowed = !shared || Boolean(pair), recent = home ? [...list].sort((a,b) => String(b.date ?? '').localeCompare(String(a.date ?? ''))).slice(0,5) : list;
     const first = home && !list.length && allowed
-      ? '<section class="first-money sa-first-money"><h2>С чего начнём?</h2><p>Запишите доход или расход в этот журнал. Прежняя история не переносится автоматически.</p><button class="primary" data-main data-act="new-income">Записать доход</button><p class="sa-unavailable-text">Разделить покупку · пока недоступно</p></section>' : '';
+      ? `<section class="first-money sa-first-money"><h2>С чего начнём?</h2><p>${shared ? 'Запишите первый общий доход или расход. Запись увидите вы и партнёр.' : 'Запишите первый личный доход или расход. Запись увидите только вы.'}</p><button class="primary" data-main data-act="new-income">Записать доход</button><p class="sa-unavailable-text">Разделить покупку · пока недоступно</p></section>` : '';
     const netPanel = `<section class="sa-net" aria-labelledby="sa-net-label"><p id="sa-net-label">${shared ? 'Общие' : 'Личные'} операции: доходы минус расходы</p>
         <strong>${walletBalance(net?.toString())}</strong>
         <p>${net === null ? 'Не удалось рассчитать итог. Обновите журнал.' : 'Это итог операций, не остаток на счетах. Начальные остатки, сверки и переводы сюда не входят.'}</p></section>`;
     const recentPanel = home && recent.length ? `<section class="sec sa-recent"><div class="row whead"><h2>Последние операции</h2>
       <button class="linkbtn" type="button" data-act="operations">Вся лента</button></div><div class="rlist">${recent.map(recentEntry).join('')}</div></section>` : '';
+    const position = allowed && !home ? journalPosition(list) : null;
+    const end = position && Math.min(position.start + JOURNAL_PAGE,list.length);
+    const paged = position && list.length > JOURNAL_PAGE;
     const feed = allowed && !home ? `<section class="sa-feed"><div class="sa-row"><h2>Журнал</h2><div class="sa-head-actions">
         <button data-act="history">Поиск и фильтры</button>${featureButton('categories','Категории')}${featureButton('budgets','Бюджеты')}<button data-act="refresh">Обновить</button></div></div>
-        ${list.map(entryRow).join('') || '<p>Здесь появятся доходы и расходы.</p>'}</section>` : '';
-    paint(areas() + (shared ? invite : '') + (allowed && home ? '<div data-secure-statement></div>' : '') + first +
+        ${paged ? `<p data-feed-count role="status" aria-atomic="true" tabindex="-1">Записи ${position.start + 1}–${end} из ${list.length}</p>
+        <div class="sa-head-actions" role="group" aria-label="Страницы журнала">
+          <button type="button" data-feed-back aria-label="Предыдущие операции" ${position.start === 0 ? 'disabled' : ''}>Предыдущие</button>
+          <button type="button" data-feed-next aria-label="Следующие операции" ${end === list.length ? 'disabled' : ''}>Следующие</button></div>` : ''}
+        ${list.length ? `<div data-feed-rows>${list.slice(position.start,end).map(entryRow).join('')}</div>` : '<p>Здесь появятся доходы и расходы.</p>'}</section>` : '';
+    paint((allowed && home ? '<div data-secure-statement></div>' : '') + areas() + (shared ? invite : '') + first +
       (allowed && !home ? netPanel : '') + recentPanel + feed,notice);
+    if (paged) bindJournalPager(list,position);
     if (home) void refreshHomeBalance();
   }
   function trashDashboard(notice = '') {
@@ -432,6 +477,8 @@ export async function renderSecure(root, api) {
         budgetScreen.reset();
         forecastScreen.reset();
         reportsScreen.reset();
+        analysisScreen.reset();
+        cardsScreen.reset();
         goalScreen.reset();
         scheduleScreen.reset();
         challengeScreen.reset();
@@ -475,9 +522,10 @@ export async function renderSecure(root, api) {
     if (!b || !user || b.disabled) return;
     const act = b.dataset.act;
     if (act === 'feature-refresh') { if (!activeRun || activeRun.read) void checkFeatures(); return; }
-    const read = ROUTE_READS.has(act);
+    const reportRoute = /^(insights|wrapped)(?:-(refresh|back|personal|shared))?$/.exec(act);
+    const read = ROUTE_READS.has(act) || Boolean(reportRoute);
     run(async current => {
-      const moveTop = ROUTE_TOP.has(act);
+      const moveTop = ROUTE_TOP.has(act) || Boolean(reportRoute && (!reportRoute[2] || reportRoute[2] === 'back'));
       const menu = b.closest('.sa-account-menu') || (moveTop && root.querySelector('.sa-account-menu[open]'));
       if (menu) menu.open = false;
       if (moveTop) root.ownerDocument?.defaultView?.scrollTo(0,0);
@@ -492,6 +540,8 @@ export async function renderSecure(root, api) {
         budgetScreen.reset();
         forecastScreen.reset();
         reportsScreen.reset();
+        analysisScreen.reset();
+        cardsScreen.reset();
         goalScreen.reset();
         scheduleScreen.reset();
         challengeScreen.reset();
@@ -540,6 +590,17 @@ export async function renderSecure(root, api) {
         return;
       }
       if (act === 'stats-back') return returnToPlan('stats');
+      if (reportRoute) {
+        const [,mode,action] = reportRoute;
+        if (action === 'back') return returnToPlan(mode);
+        const panel = mode === 'insights' ? analysisScreen : cardsScreen;
+        if (action === 'personal' || action === 'shared') {
+          if (scope === action || action === 'shared' && !pair) return;
+          scope = action;
+        }
+        page = 'plans';
+        return panel.open(scope,Boolean(action),current);
+      }
       if (act === 'forecast' || act === 'forecast-refresh') return forecastScreen.open(scope);
       if (act === 'forecast-back') { plans(); root.querySelector('[data-act=forecast]')?.focus(); return; }
       if (act === 'budgets') return budgetScreen.open(scope);

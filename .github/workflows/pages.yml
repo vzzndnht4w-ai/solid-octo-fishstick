@@ -48,6 +48,8 @@ jobs:
       - run: python test/secure-challenges-browser.py
       - run: python test/secure-financial-date-browser.py
       - run: python test/secure-reports-browser.py
+      - run: python test/secure-report-extras-browser.py
+      - run: python test/secure-journal-performance-browser.py
   database-concurrency:
     runs-on: ubuntu-24.04
     steps:

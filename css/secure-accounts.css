@@ -42,6 +42,7 @@
 /* Account mode uses the original Cherry/Linen frame without mounting the local journal. */
 #view .sa-shell { display:grid; grid-template-columns:minmax(0,1fr); gap:16px; }
 .sa-shell .sa-shell-top { min-height:48px; }
+.sa-shell:not(.home) .sa-shell-top { margin-bottom:0; }
 .sa-shell .sa-head-actions { align-items:center; }
 .sa-shell .sa-avatars { display:flex; gap:4px; }
 .sa-shell .sa-avatars .av { width:32px; height:32px; }
@@ -70,6 +71,7 @@
 .sa-shell .sa-first-money .primary { margin:0; }
 .sa-shell .sa-unavailable-text { text-align:center; }
 .sa-shell .sa-net,.sa-shell .sa-feed { border-radius:16px; }
+.sa-shell .sa-feed [data-feed-rows] { display:grid; gap:12px; }
 .sa-shell .sa-plan-hub .hub-group { background:transparent; border:0; padding:0; gap:0; }
 .sa-shell .sa-plan-hub ul { padding:0; margin:0; list-style:none; }
 .sa-shell .sa-plan-hub li+li { border-top:1px solid var(--line); }
@@ -95,7 +97,100 @@
 .sa-shell .sa-plan-hub .tx small { display:inline; max-inline-size:none; text-align:start; line-height:inherit; }
 .sa-shell .sa-plan-hub .tx [data-when-disabled] { display:none; }
 .sa-shell .sa-plan-hub button.tx:disabled [data-when-disabled] { display:inline; }
+/* The badge stays visible; the full purpose remains in the accessible description. */
+.sa-visually-hidden,.sa-shell .sa-plan-hub :is(button:disabled,.sa-plan-unavailable) .sa-plan-copy {
+  position:absolute; width:1px; height:1px; margin:-1px; padding:0;
+  overflow:hidden; clip-path:inset(50%); white-space:nowrap; border:0;
+}
 
 .secure .sa-report-details[open] { grid-template-columns:minmax(0,1fr); }
 .secure .sa-report-table { overflow-x:auto; }
 .secure .sa-report-table :is(td,th) { padding-inline:4px; white-space:nowrap; }
+
+.secure .sa-insight-view [role="cell"],.secure .sa-insight-view [role="columnheader"] { overflow-wrap:anywhere; }
+.secure .sa-insight-view .rp-bar b { font-size:var(--t-sm); }
+.secure:has(> .pw-secure) > header { display:none; }
+.secure .pw-secure .pw-card { justify-content:flex-start; justify-content:safe center; overflow-y:auto; padding-bottom:calc(env(safe-area-inset-bottom) + 88px); }
+.secure .pw-secure :is(p,small) { color:inherit; }
+.secure .pw-secure .pw-text { font-size:clamp(27px,8.4vw,40px); }
+.secure .pw-secure .pw-sub { font-size:clamp(16px,5vw,18px); }
+.secure .pw-secure .pw-month-big { font-size:clamp(24px,8vw,42px); }
+.secure .pw-secure .pw-rowbig { white-space:normal; overflow-wrap:anywhere; text-align:end; }
+.secure.sa-shell .pw-secure button[type="button"] { color:inherit; background:color-mix(in srgb,currentColor 16%,transparent); border:0; }
+.secure.sa-shell .pw-secure button[aria-pressed="true"] { text-decoration:underline; text-underline-offset:.25em; font-weight:700; }
+.secure .pw-secure .pw-x { padding:0; border-radius:50%; }
+.secure .pw-secure button:focus-visible { outline-color:currentColor; }
+.secure .pw-secure .pw-pill { line-height:1.2; }
+.secure .pw-secure .sa-story-scope,.secure .pw-secure .sa-story-nav { display:flex; flex-wrap:wrap; gap:8px; }
+.secure .pw-secure .sa-story-nav { position:absolute; z-index:6; bottom:calc(env(safe-area-inset-bottom) + 12px); left:14px; right:14px; justify-content:space-between; }
+.secure .pw-secure .sa-story-nav button { display:flex; align-items:center; gap:6px; }
+
+/* Списки счетов и бюджетов: тот же линейный ритм, что у исходных экранов. */
+.secure :is(.sa-wallet-intro,.sa-wallet-group,.sa-budget-overview) {
+  padding:0; border:0; border-radius:0; background:transparent;
+}
+.secure .sa-ledger-heading { display:flex; align-items:center; gap:8px; }
+.secure .sa-ledger-heading h2 {
+  flex:0 1 auto; color:var(--ink); font-size:var(--t-xl); line-height:1.2;
+}
+.secure .sa-ledger-heading button.sa-ledger-icon {
+  display:grid; place-items:center; flex:0 0 44px; width:44px; min-height:44px;
+  padding:0; border:1px solid var(--line); border-radius:50%;
+  background:transparent; color:var(--ink); font-size:var(--t-lg);
+}
+.secure .sa-ledger-heading .sa-ledger-icon:last-child { margin-inline-start:auto; }
+.secure button.sa-ledger-link:not([data-main]):not([aria-pressed=true]):not([aria-current=page]) {
+  padding:0 6px; border:0; background:transparent; color:var(--accent);
+  font-size:var(--t-sm); font-weight:600; text-align:start;
+}
+.secure .sa-wallet-intro { gap:8px; }
+.secure .sa-wallet-tools { display:grid; justify-items:start; }
+.secure .sa-wallet-links { display:flex; flex-wrap:wrap; gap:0 8px; }
+.secure .sa-wallet-add {
+  display:inline-flex; align-items:center; gap:6px; padding:8px 12px;
+  border-radius:var(--r-pill); font-size:var(--t-sm); font-weight:650;
+}
+.secure .sa-wallet-group { gap:0; }
+.secure .sa-wallet-group > h2 {
+  padding:8px 0; border-bottom:1px solid var(--line); color:var(--ink); font-size:var(--t-lg);
+}
+.secure .sa-wallet-group > p { padding:10px 0; }
+.secure .sa-wallet-record { display:grid; gap:4px; padding:12px 0; }
+.secure .sa-wallet-record:first-of-type { border-top:0; }
+.secure .sa-wallet-line {
+  display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:baseline; gap:4px 12px;
+}
+.secure .sa-wallet-line small { margin:2px 0 0; font-size:var(--t-sm); }
+.secure .sa-wallet-sum { max-inline-size:min(42vw,14rem); text-align:end; }
+.secure .sa-wallet-record-actions { gap:4px; }
+.secure .sa-wallet-record-actions .chip {
+  padding:6px 10px; border-radius:var(--r-pill); background:transparent; font-size:var(--t-sm);
+}
+
+.secure .sa-budget-overview .sa-budget-month {
+  display:flex; justify-content:space-between; margin:0 auto; max-width:100%;
+}
+.secure .sa-budget-overview .sa-budget-month time {
+  min-inline-size:min(130px,35vw); text-align:center; font-weight:600;
+}
+#view .sa-budget-overview .sa-budget-month button {
+  flex:0 0 44px; width:44px; padding:0; border:0; border-radius:50%;
+  background:transparent; color:var(--ink);
+}
+.secure .sa-budget-scopes { gap:4px; }
+#view .sa-budget-scopes button[aria-pressed=false] { border-color:transparent; color:var(--ink); }
+.secure .sa-budget-list-label {
+  display:flex; align-items:baseline; justify-content:space-between; gap:6px; flex-wrap:wrap;
+}
+.secure .sa-budget-list-label span { color:var(--muted); font-size:var(--t-xs); }
+.secure .sa-budget-list { border-radius:var(--r-md); }
+.secure .sa-budget-record { display:grid; gap:2px; padding:10px 12px; }
+.secure .sa-budget-record:first-child { border-top:0; }
+.secure :is(.sa-budget-values,.sa-budget-result) {
+  display:flex; align-items:baseline; justify-content:space-between; gap:2px 8px; flex-wrap:wrap;
+}
+.secure .sa-budget-values p { font-size:var(--t-xs); text-align:end; margin-inline-start:auto; }
+.secure .sa-budget-values p b { color:var(--ink); }
+.secure .sa-budget-result p { font-size:var(--t-sm); }
+.secure .sa-budget-record .sa-ledger-link { margin-inline-start:auto; }
+.secure .sa-budget-record button:focus-visible { outline-offset:0; }

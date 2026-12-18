@@ -1,5 +1,7 @@
 // Только данные авторизованного журнала. Этот экран не связывается со старым хранилищем.
 import { parseMoney } from '../ledger.js';
+import { ic } from '../icons.js';
+import '../lib/profile-icons.js';
 import { createWalletBalanceScreen, isBalanceWallet } from './secureWalletBalances.js';
 const KINDS = Object.freeze({cash:'Наличные', card:'Карта', other:'Другой счёт'});
 const esc = v => String(v ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
@@ -66,24 +68,31 @@ export function createWalletScreen({root, rpc, render, today, userId, canShare, 
     const own = w.owner === userId(), kind = KINDS[w.kind] || 'Счёт';
     const meta = `${w.scope === 'shared' ? 'Общий' : 'Личный'} · ${kind}${own ? '' : ' · Партнёр'}`;
     const adjust = w.opening_available ? 'Задать начальный остаток' : 'Сверить остаток';
-    const balanceAction = canFeature('adjustments') && isBalanceWallet(w,userId()) ? `<button data-feature="adjustments" data-act="wallet-balance-${w.opening_available ? 'opening' : 'reconcile'}" data-id="${esc(w.id)}" aria-label="${adjust}: ${esc(w.name)}">${adjust}</button>` : '';
-    return `<article><div class="sa-row"><b>${esc(w.name)}</b><b>${walletBalance(w.balance)}</b></div>
-      <small>${meta}</small>${own ? `<div class="sa-row">${w.archived_at ? `<button data-act="wallet-unarchive" data-feature="wallets" data-id="${esc(w.id)}" aria-label="Из архива: ${esc(w.name)}">Из архива</button>`
-        : `<button data-act="wallet-edit" data-feature="wallets" data-id="${esc(w.id)}" aria-label="Изменить счёт: ${esc(w.name)}">Изменить</button>
-          ${balanceAction}<button data-act="wallet-archive" data-feature="wallets" data-id="${esc(w.id)}" aria-label="В архив: ${esc(w.name)}">В архив</button>`}</div>` : ''}</article>`;
+    const balanceAction = canFeature('adjustments') && isBalanceWallet(w,userId()) ? `<button class="chip" data-feature="adjustments" data-act="wallet-balance-${w.opening_available ? 'opening' : 'reconcile'}" data-id="${esc(w.id)}" aria-label="${adjust}: ${esc(w.name)}">${w.opening_available ? adjust : 'Сверить'}</button>` : '';
+    return `<article class="sa-wallet-record"><div class="sa-wallet-line"><div><b>${esc(w.name)}</b><small>${meta}</small></div>
+      <b class="sa-wallet-sum">${walletBalance(w.balance)}</b></div>
+      ${own ? `<div class="chips sa-wallet-record-actions">${w.archived_at ? `<button class="chip" data-act="wallet-unarchive" data-feature="wallets" data-id="${esc(w.id)}" aria-label="Из архива: ${esc(w.name)}">Из архива</button>`
+        : `<button class="chip" data-act="wallet-edit" data-feature="wallets" data-id="${esc(w.id)}" aria-label="Изменить счёт: ${esc(w.name)}">Изменить</button>
+          ${balanceAction}<button class="chip" data-act="wallet-archive" data-feature="wallets" data-id="${esc(w.id)}" aria-label="В архив: ${esc(w.name)}">В архив</button>`}</div>` : ''}</article>`;
   }
   function dashboard(notice = '') {
     const active = wallets?.filter(w => !w.archived_at) ?? [];
     const archived = wallets?.filter(w => w.archived_at) ?? [];
     const hasAdjustments = canFeature('adjustments') && wallets?.some(w => w.scope === 'personal' && w.owner === userId() && typeof w.opening_available === 'boolean');
-    const section = (title, items, empty) => `<section><h2>${title}</h2>${items.map(row).join('') || `<p>${empty}</p>`}</section>`;
-    render(`<section aria-labelledby="sa-wallets-title"><div class="sa-row">
-      <h2 id="sa-wallets-title" tabindex="-1">Счета и кошельки</h2><button data-act="wallet-refresh" data-feature="wallets">Обновить</button></div>
-      <p>Остаток отражает движение денег по этому счёту, а не итог журнала.</p>
-      ${wallets ? '<button data-main data-act="wallet-new" data-feature="wallets">Добавить счёт</button>' : ''}
-      ${wallets && canFeature('transfers') ? '<button data-act="wallet-transfers" data-feature="transfers">Переводы между счетами</button>' : ''}
-      ${hasAdjustments ? '<button data-act="wallet-balance-history" data-feature="adjustments">Корректировки остатков</button>' : ''}
-      ${canFeature('adjustments') && balance.hasPending() ? '<button data-act="wallet-balance-resume" data-feature="adjustments">Продолжить запись остатка</button>' : ''}</section>
+    const section = (title, items, empty) => `<section class="sa-wallet-group"><h2>${title}</h2>${items.map(row).join('') || `<p>${empty}</p>`}</section>`;
+    const links = [
+      wallets && canFeature('transfers') ? `<button class="linkbtn sa-ledger-link" data-act="wallet-transfers" data-feature="transfers" aria-label="Переводы между счетами">Переводы${ic('right')}</button>` : '',
+      hasAdjustments ? `<button class="linkbtn sa-ledger-link" data-act="wallet-balance-history" data-feature="adjustments" aria-label="Корректировки остатков">Корректировки${ic('right')}</button>` : '',
+      canFeature('adjustments') && balance.hasPending() ? '<button class="linkbtn sa-ledger-link" data-act="wallet-balance-resume" data-feature="adjustments">Продолжить запись остатка</button>' : '',
+    ].join('');
+    render(`<section class="sa-wallet-intro" aria-labelledby="sa-wallets-title">
+      <div class="sa-ledger-heading"><h2 id="sa-wallets-title" tabindex="-1">Счета и кошельки</h2>
+      <button class="sa-ledger-icon" data-act="wallet-refresh" data-feature="wallets" aria-label="Обновить" title="Обновить">${ic('refresh')}</button></div>
+      <p>Остатки по счетам, не итог журнала.</p>
+      ${wallets || links ? `<div class="sa-wallet-tools">
+        ${wallets ? `<button class="sa-wallet-add" data-main data-act="wallet-new" data-feature="wallets">${ic('plus')} Добавить счёт</button>` : ''}
+        ${links ? `<div class="sa-wallet-links">${links}</div>` : ''}
+      </div>` : ''}</section>
       ${wallets ? section('Личные счета', active.filter(w => w.scope === 'personal'), 'Личных счетов пока нет.') +
         section('Общие счета', active.filter(w => w.scope === 'shared'), canShare() ? 'Общих счетов пока нет.' : 'Сначала создайте пару во вкладке «Общие».') +
         (archived.length ? section('Архив счетов', archived, '') : '') : ''}`, notice);
