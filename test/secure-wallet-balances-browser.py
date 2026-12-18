@@ -111,12 +111,13 @@ def check(browser, base):
         page.get_by_label("Электронная почта").fill(actor+"@example.test")
         page.get_by_label("Пароль").fill("synthetic-password")
         button(page,"Войти по почте").click()
-        expect(button(page,"Выйти")).to_be_visible()
+        expect(page.locator(".sa-account-menu summary")).to_be_visible()
         return context,page
 
     ca, author = signed_in("author",320,"dark")
     cb, partner = signed_in("partner",390,"light")
     for page,net in ((author,"10,70 ₽"),(partner,"0 ₽")):
+        button(page,"Операции").click()
         card = page.get_by_role("region",name="Личные операции: доходы минус расходы")
         expect(card.locator("strong")).to_have_text(net)
         expect(card).to_contain_text("не остаток на счетах")
@@ -177,6 +178,7 @@ def check(browser, base):
 
     button(author,"Личные").click()
     expect(author.get_by_text("Доход без счёта",exact=True)).to_be_visible()
+    button(author,"Операции").click()
     expect(author.locator("section strong")).to_contain_text("10,70")
     expect(author.get_by_text("Старт",exact=True)).to_have_count(0)
     enabled = False

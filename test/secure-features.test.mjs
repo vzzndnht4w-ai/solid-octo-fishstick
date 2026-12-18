@@ -20,8 +20,9 @@ test('pending availability never waits in base journal, base refresh or trash; l
   let reply, active = true;
   const availability = new Promise(resolve => {reply = resolve;});
   const status = {}, retry = {}, nav = [{dataset:{feature:'wallets'}},{dataset:{feature:'categories'}}];
+  const dock = {innerHTML:'',setAttribute(){},querySelectorAll:() => nav};
   const root = {
-    innerHTML:'',setAttribute(){},removeAttribute(){}, querySelectorAll:() => nav,
+    innerHTML:'',ownerDocument:{getElementById:() => dock},setAttribute(){},removeAttribute(){}, querySelectorAll:() => [],
     querySelector(selector) {
       if (!active) return null;
       if (selector === '[data-secure-features]') return status;
@@ -44,14 +45,14 @@ test('pending availability never waits in base journal, base refresh or trash; l
     },
   };
   async function click(act) {
-    root.onclick({target:{closest: selector => selector === '[data-act]' ? {dataset:{act}} : null}});
+    root.onclick({target:{closest: selector => selector === '[data-act]' ? {dataset:{act},closest:() => null} : null}});
     await new Promise(resolve => setImmediate(resolve));
   }
   await renderSecure(root,ui);
-  assert.match(root.innerHTML,/Добавить операцию/);
+  assert.match(dock.innerHTML,/Добавить операцию/);
   assert.ok(nav.every(button => button.disabled));
   await click('refresh');
-  assert.match(root.innerHTML,/Добавить операцию/);
+  assert.match(dock.innerHTML,/Добавить операцию/);
   await click('trash');
   assert.match(root.innerHTML,/Корзина пуста/);
   assert.equal(calls.filter(name => name === 'we_client_features').length,1);

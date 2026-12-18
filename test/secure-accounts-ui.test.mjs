@@ -77,7 +77,7 @@ async function journal(t, legacy = false) {
   };
   await renderSecure(root, api);
   return {root, calls, prompts, alert, async click(act, id) {
-    const button = {dataset:{act,id}};
+    const button = {dataset:{act,id},closest:() => null};
     root.onclick({target:{closest: selector => selector === '[data-act]' ? button : null}});
     await new Promise(resolve => setImmediate(resolve));
   }};
@@ -86,6 +86,7 @@ async function journal(t, legacy = false) {
 test('Корзина отдельного журнала: запись автора возвращается в тот же раздел', async t => {
   const ui = await journal(t);
   await ui.click('shared');
+  await ui.click('operations');
   assert.match(ui.root.innerHTML, /Тестовая покупка/);
   assert.match(ui.root.innerHTML, /Покупка партнёра/);
   assert.doesNotMatch(ui.root.innerHTML, /data-act="to-trash" data-id="partner"/);
@@ -101,6 +102,7 @@ test('Корзина отдельного журнала: запись авто�
   assert.match(ui.root.innerHTML, /Операция восстановлена в общем журнале/);
   assert.match(ui.root.innerHTML, /Корзина пуста/);
   await ui.click('shared');
+  await ui.click('operations');
   assert.match(ui.root.innerHTML, /Тестовая покупка/);
   assert.ok(!ui.calls.includes('we_entry_delete'));
 });
@@ -108,6 +110,7 @@ test('Корзина отдельного журнала: запись авто�
 test('До миграции новый интерфейс не вызывает необратимое удаление', async t => {
   const ui = await journal(t, true);
   await ui.click('shared');
+  await ui.click('operations');
   await ui.click('to-trash', ownEntry.id);
   assert.match(ui.alert.textContent, /Корзина пока не подключена/);
   assert.match(ui.root.innerHTML, /Тестовая покупка/);
@@ -117,5 +120,6 @@ test('До миграции новый интерфейс не вызывает 
   assert.match(ui.alert.textContent, /обновить SQL/);
   assert.doesNotMatch(ui.root.innerHTML, /Корзина пуста/);
   await ui.click('shared');
+  await ui.click('operations');
   assert.match(ui.root.innerHTML, /Тестовая покупка/);
 });

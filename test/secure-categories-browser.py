@@ -152,10 +152,12 @@ def check(browser, base):
         page.get_by_label("Электронная почта").fill(actor+"@example.test")
         page.get_by_label("Пароль").fill("synthetic-password")
         button(page,"Войти по почте").click()
-        expect(button(page,"Выйти")).to_be_visible()
+        expect(page.locator(".sa-account-menu summary")).to_be_visible()
         return context,page
 
     def open_categories(page):
+        if not button(page,"Категории").is_visible():
+            button(page,"Операции").click()
         button(page,"Категории").click()
         expect(page.get_by_role("heading",name="Категории",exact=True)).to_be_focused()
 
@@ -262,6 +264,8 @@ def check(browser, base):
     expect(partner.get_by_text("Обычная запись",exact=True)).to_be_visible()
     assert [p["p_title"] for _,n,p in calls if n == "we_entry_save_with_wallet"] == ["Обычная запись"]
     def open_budgets(page):
+        if not button(page,"Бюджеты").is_visible():
+            button(page,"Операции").click()
         button(page,"Бюджеты").click()
         expect(page.get_by_role("heading",name="Бюджеты",exact=True)).to_be_focused()
 
@@ -300,7 +304,11 @@ def check(browser, base):
     expect(author.get_by_role("status")).to_contain_text("Лимит уже изменили")
     assert limits[(expense,"2028-02")] == "900"
 
+    if not partner.locator(".sa-account-menu").evaluate("el => el.open"):
+        partner.locator(".sa-account-menu summary").click()
     button(partner,"Проверить дополнительные разделы").click()
+    partner.locator(".sa-account-menu summary").click()
+    button(partner,"Операции").click()
     expect(button(partner,"Категории")).to_be_enabled()
     expect(button(partner,"Бюджеты")).to_be_enabled()
     entry_form(partner,"Расход в бюджет")
@@ -321,10 +329,12 @@ def check(browser, base):
     for page,width in ((author,320),(partner,390)):
         assert page.evaluate("document.documentElement.scrollWidth") == width
     button(partner,"К операциям").click()
+    button(partner,"Операции").click()
     button(partner,"В корзину: Расход в бюджет").click()
     open_budgets(partner)
     expect(partner.get_by_text("Осталось 9 ₽",exact=True)).to_be_visible()
     button(partner,"К операциям").click()
+    partner.locator(".sa-account-menu summary").click()
     button(partner,"Корзина").click()
     button(partner,"Восстановить: Расход в бюджет").click()
     expect(partner.get_by_role("status")).to_contain_text("Операция восстановлена")

@@ -39,7 +39,7 @@ async function budgetRpc(rpc,name,args) {
   }
 }
 
-export function createBudgetScreen({root,rpc,render,today,userId,canShare}) {
+export function createBudgetScreen({root,rpc,render,today,userId,canShare,backLabel = () => 'К операциям'}) {
   let rows = null, scope = 'personal', month;
   const focus = (selector) => root.querySelector(selector)?.focus();
   const editable = c => c && !c.archived_at && c.owner === userId();
@@ -57,7 +57,7 @@ export function createBudgetScreen({root,rpc,render,today,userId,canShare}) {
     const list = rows?.filter(c => c.scope === scope);
     render(`<section aria-labelledby="sa-budgets-title"><div class="sa-row">
       <h2 id="sa-budgets-title" tabindex="-1">Бюджеты</h2><button data-act="budget-refresh">Обновить</button></div>
-      <button data-act="budget-back">К операциям</button>
+      <button data-act="budget-back">${esc(backLabel())}</button>
       <div class="sa-tabs" role="group" aria-label="Область бюджетов">
         <button data-act="budget-personal" aria-pressed="${scope === 'personal'}">Личные</button>
         <button data-act="budget-shared" aria-pressed="${scope === 'shared'}">Общие</button></div>

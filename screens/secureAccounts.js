@@ -2,9 +2,12 @@ import { parseMoney, formatMoney } from '../ledger.js';
 import { normalizePhone, phoneCooldownMs } from '../lib/auth.js';
 import { createWalletScreen, entryRequest, fetchWallets, walletBalance, walletField } from './secureWallets.js';
 import { createBudgetScreen } from './secureBudgets.js';
+import { createForecastScreen } from './secureForecast.js';
 import { categorizedEntryRequest, categoryField, createCategoryScreen, fetchCategories } from './secureCategories.js';
 import { historyEntries, mountHistory } from './secureHistory.js';
 import { featureLabels, normalizeFeatures, rpcFeature } from './secureFeatures.js';
+import { ic } from '../icons.js';
+import { secureDock, secureHeader, securePlanGroups, secureStatement, summarizeWallets } from './secureShell.js';
 
 const esc = v => String(v ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"','&quot;');
 const today = () => {
@@ -29,6 +32,10 @@ export function entryNetMinor(rows) {
 
 export async function renderSecure(root, api) {
   let user, pair, entries = [], trashed = null, scope = 'personal', busy = false;
+  let page = 'home', balanceHidden = false, verifiedBalance = null, balanceRead = 0;
+  const nav = root.ownerDocument?.getElementById('tabs');
+  const PLAN_SCREENS = new Set(['budgets','forecast']);
+  const CLIENT_PLANS = new Set(['forecast']);
   let authMode = 'login', authMethod = 'email', pendingPhone = '', smsAllowedAt = 0, resendTimer;
   let phoneStatus = 'unknown', phoneCheck = 0;
   let features = normalizeFeatures(), featureState = 'checking', featureCheck = 0;
@@ -54,7 +61,8 @@ export async function renderSecure(root, api) {
       retry.hidden = status.hidden;
       retry.disabled = featureState === 'checking';
     }
-    for (const button of root.querySelectorAll('button[data-feature]')) button.disabled = !canFeature(button.dataset.feature);
+    const controls = [...root.querySelectorAll('button[data-feature]'),...(nav?.querySelectorAll('button[data-feature]') ?? [])];
+    for (const button of controls) button.disabled = !canFeature(button.dataset.feature);
   }
   async function checkFeatures() {
     if (!user || !api.session()) return;
@@ -72,6 +80,7 @@ export async function renderSecure(root, api) {
       featureState = error?.status === 404 ? 'checked' : 'offline';
     }
     updateFeatureNav();
+    if (page === 'home') void refreshHomeBalance();
   }
   function featureButton(key, label, active = '') {
     return `<button data-act="${key}" data-feature="${key}" ${canFeature(key) ? '' : 'disabled'} ${active}>${label}</button>`;
@@ -93,10 +102,13 @@ export async function renderSecure(root, api) {
   }
   const walletScreen = createWalletScreen({
     root, rpc, today, userId:() => user?.id, canShare:() => Boolean(pair), canFeature,
-    render:(content, notice) => paint(`${areas('wallets')}${content}`, notice, true),
+    render:(content, notice) => paint(`${areas('wallets')}${content}`, notice),
   });
   const categoryScreen = createCategoryScreen({root,rpc,render:paint,userId:() => user?.id,canShare:() => Boolean(pair)});
-  const budgetScreen = createBudgetScreen({root,rpc,render:paint,today,userId:() => user?.id,canShare:() => Boolean(pair)});
+  const budgetScreen = createBudgetScreen({root,rpc,render:paint,today,userId:() => user?.id,canShare:() => Boolean(pair),
+    backLabel:() => page === 'plans' ? 'К планам' : 'К операциям'});
+  const forecastScreen = createForecastScreen({root,rpc,today,userId:() => user?.id,canShare:() => Boolean(pair),
+    render:(content,notice) => paint(areas() + content,notice),});
   async function trashRpc(name, args) {
     try { return await rpc(name, args); }
     catch (error) {
@@ -108,13 +120,37 @@ export async function renderSecure(root, api) {
     const result = await trashRpc(name, {p_id:id});
     if (result?.id !== id) throw Error('Сервер не подтвердил изменение. Обновите список операций.');
   }
-  function paint(content, notice = '', inWallets = false) {
-    root.innerHTML = `<div class="secure"><header><h1 id="sa-title" tabindex="-1">${user ? 'Мы' : 'Отдельные аккаунты'}</h1>${user ? `<div class="sa-head-actions">
-      ${featureButton('wallets','Счета',inWallets ? 'aria-current="page"' : '')}<button data-act="logout">Выйти</button></div>` : ''}</header>
-      ${user ? `<p>${user.email ? esc(user.email) : 'Вход по телефону'}</p>
-      <p aria-live="polite" data-secure-features></p><button type="button" data-act="feature-refresh">Проверить дополнительные разделы</button>` : ''}
+  function paint(content, notice = '', hideDock = false) {
+    const menuOpen = root.querySelector('.sa-account-menu')?.open;
+    root.innerHTML = `<div class="secure${user ? ' sa-shell' : ''}${user && page === 'home' ? ' home stack' : ''}">${secureHeader(page,user,pair,menuOpen)}
       <p role="status" tabindex="-1">${esc(notice)}</p><p role="alert" tabindex="-1"></p>${content}</div>`;
+    if (nav) {
+      nav.hidden = !user || hideDock;
+      nav.innerHTML = user && !hideDock ? secureDock(page,canFeature('wallets'),scope !== 'shared' || Boolean(pair)) : '';
+      nav.setAttribute('data-secure-dock','');
+    }
     if (user) updateFeatureNav();
+  }
+  async function refreshHomeBalance() {
+    const panel = root.querySelector('[data-secure-statement]');
+    if (!panel) return;
+    verifiedBalance = null;
+    const person = user?.id, viewScope = scope, read = ++balanceRead;
+    function put(summary, fallback) {
+      if (read !== balanceRead || !panel.isConnected || user?.id !== person || scope !== viewScope || page !== 'home' || !api.session()) return;
+      if (summary && !canFeature('wallets')) return;
+      verifiedBalance = summary;
+      panel.innerHTML = secureStatement(summary,viewScope,balanceHidden,walletBalance,fallback);
+    }
+    if (!canFeature('wallets') || scope === 'shared' && !pair) {
+      put(null,featureState === 'checking' ? 'Проверяем доступность счетов…' : 'Остатки на счетах пока недоступны.');
+      return;
+    }
+    put(null,'Проверяем остатки на счетах…');
+    try {
+      const wallets = await fetchWallets(rpc,person);
+      put(summarizeWallets(wallets,viewScope,person,Boolean(pair)),'В этом разделе пока нет подтверждённых остатков.');
+    } catch { put(null,'Не удалось получить остатки на счетах. Операции доступны отдельно.'); }
   }
   function authForm(email, phone) {
     const register = authMode === 'register';
@@ -210,7 +246,7 @@ export async function renderSecure(root, api) {
     root.querySelector('#sa-title')?.focus();
   }
   function areas(selected = scope) {
-    const buttons = [['personal', 'Личные'], ['shared', 'Общие'], ['trash', 'Корзина']];
+    const buttons = [['personal', 'Личные'], ['shared', 'Общие']];
     return `<div class="sa-tabs sa-areas" role="group" aria-label="Область учёта">${buttons.map(([act, label]) =>
       `<button data-act="${act}" aria-pressed="${act === selected}">${label}</button>`).join('')}</div>`;
   }
@@ -223,28 +259,46 @@ export async function renderSecure(root, api) {
       <small>${esc(t.date)} · ${t.owner === user.id ? 'Вы' : 'Партнёр'}</small>
       ${t.owner === user.id ? `<div class="sa-row"><button data-act="edit" data-id="${esc(t.id)}" aria-label="Изменить: ${esc(t.title)} · ${esc(t.date)} · ${entryAmount(t)}">Изменить</button><button data-act="to-trash" data-id="${esc(t.id)}" aria-label="В корзину: ${esc(t.title)}">В корзину</button></div>` : ''}</article>`;
   }
+  function recentEntry(t) {
+    const details = `<span class="tile" aria-hidden="true">${ic(t.kind === 'income' ? 'coins' : 'card')}</span>
+      <span class="mid"><b>${esc(t.title)}</b><span class="sub">${t.owner === user.id ? 'Вы' : 'Партнёр'}</span></span>
+      <span class="amt">${entryAmount(t)}<small>${esc(t.date)}</small></span>`;
+    return `<article>${t.owner === user.id
+      ? `<button class="tx" type="button" data-act="edit" data-id="${esc(t.id)}" aria-label="Изменить: ${esc(t.title)} · ${esc(t.date)} · ${entryAmount(t)}">${details}</button>`
+      : `<div class="tx">${details}</div>`}</article>`;
+  }
   function searchHistory() {
     if (!api.session() || scope === 'shared' && !pair) return;
     const rows = historyEntries(entries,scope,user.id,Boolean(pair));
     mountHistory({root,render:content => paint(areas() + content),entries:rows,scope,userId:user.id,
       wallets:() => fetchWallets(rpc,user.id),categories:() => fetchCategories(rpc,user.id),row:entryRow});
   }
+  function plans(notice = '') {
+    const enabled = feature => feature === 'forecast' ? scope === 'personal' || Boolean(pair) : canFeature(feature);
+    paint(securePlanGroups(PLAN_SCREENS,enabled,CLIENT_PLANS),notice);
+  }
   function dashboard(notice = '') {
-    const shared = scope === 'shared';
-    const list = entries.filter(t => t.scope === scope && (shared || t.owner === user.id));
+    if (page === 'plans') return plans(notice);
+    const home = page === 'home', shared = scope === 'shared';
+    const list = historyEntries(entries,scope,user.id,Boolean(pair));
     const net = entryNetMinor(list);
     const invite = !pair ? `<section><h2>Общий учёт</h2><p>Создайте пару или введите код партнёра. Личные операции останутся в вашем аккаунте.</p>
       <button data-act="create">Создать пару</button><form data-form="join"><label>Код приглашения<input name="code" required autocomplete="off"></label><button>Присоединиться</button></form></section>`
       : pair.members === 1 ? '<section><h2>Пригласить партнёра</h2><button data-act="invite">Получить код</button><p id="sa-code" aria-live="polite"></p></section>' : '';
-    paint(`${areas()}
-      ${shared ? invite : ''}
-      ${shared && !pair ? '' : `<section aria-labelledby="sa-net-label"><p id="sa-net-label">${shared ? 'Общие' : 'Личные'} операции: доходы минус расходы</p>
+    const allowed = !shared || Boolean(pair), recent = home ? [...list].sort((a,b) => String(b.date ?? '').localeCompare(String(a.date ?? ''))).slice(0,5) : list;
+    const first = home && !list.length && allowed
+      ? '<section class="first-money sa-first-money"><h2>С чего начнём?</h2><p>Запишите доход или расход в этот журнал. Прежняя история не переносится автоматически.</p><button class="primary" data-main data-act="new-income">Записать доход</button><p class="sa-unavailable-text">Разделить покупку · пока недоступно</p></section>' : '';
+    const netPanel = `<section class="sa-net" aria-labelledby="sa-net-label"><p id="sa-net-label">${shared ? 'Общие' : 'Личные'} операции: доходы минус расходы</p>
         <strong>${walletBalance(net?.toString())}</strong>
-        <p>${net === null ? 'Не удалось рассчитать итог. Обновите журнал.' : 'Это итог операций, не остаток на счетах. Начальные остатки, сверки и переводы сюда не входят.'}</p>
-        <button data-main data-act="new">Добавить операцию</button></section>
-        <section><div class="sa-row"><h2>Операции</h2><div class="sa-head-actions">
-          <button data-act="history">Поиск и фильтры</button>${featureButton('categories','Категории')}${featureButton('budgets','Бюджеты')}<button data-act="refresh">Обновить</button></div></div>
-        ${list.map(entryRow).join('') || '<p>Здесь появятся доходы и расходы.</p>'}</section>`}`, notice);
+        <p>${net === null ? 'Не удалось рассчитать итог. Обновите журнал.' : 'Это итог операций, не остаток на счетах. Начальные остатки, сверки и переводы сюда не входят.'}</p></section>`;
+    const recentPanel = home && recent.length ? `<section class="sec sa-recent"><div class="row whead"><h2>Последние операции</h2>
+      <button class="linkbtn" type="button" data-act="operations">Вся лента</button></div><div class="rlist">${recent.map(recentEntry).join('')}</div></section>` : '';
+    const feed = allowed && !home ? `<section class="sa-feed"><div class="sa-row"><h2>Журнал</h2><div class="sa-head-actions">
+        <button data-act="history">Поиск и фильтры</button>${featureButton('categories','Категории')}${featureButton('budgets','Бюджеты')}<button data-act="refresh">Обновить</button></div></div>
+        ${list.map(entryRow).join('') || '<p>Здесь появятся доходы и расходы.</p>'}</section>` : '';
+    paint(areas() + (shared ? invite : '') + (allowed && home ? '<div data-secure-statement></div>' : '') + first +
+      (allowed && !home ? netPanel : '') + recentPanel + feed,notice);
+    if (home) void refreshHomeBalance();
   }
   function trashDashboard(notice = '') {
     const items = trashed?.map(t => {
@@ -254,7 +308,7 @@ export async function renderSecure(root, api) {
       return `<article>${entryHead(t)}<small>${esc(t.date)} · ${t.scope === 'shared' ? 'Общая' : 'Личная'}</small>
         ${expiry}<button data-act="restore" data-id="${esc(t.id)}" aria-label="Восстановить: ${esc(t.title)}">Восстановить</button></article>`;
     }).join('');
-    paint(`${areas('trash')}<section aria-labelledby="sa-trash-title">
+    paint(`${areas()}<section aria-labelledby="sa-trash-title">
       <div class="sa-row"><h2 id="sa-trash-title" tabindex="-1">Корзина</h2><button data-act="trash-refresh">Обновить</button></div>
       <p>Здесь только ваши операции. Их можно восстановить в течение 30 дней.</p>
       ${items ?? ''}${items === '' ? '<p>Корзина пуста.</p>' : ''}</section>`, notice);
@@ -268,7 +322,7 @@ export async function renderSecure(root, api) {
     trashDashboard();
     root.querySelector('#sa-trash-title')?.focus();
   }
-  async function editor(t, fromHistory = false) {
+  async function editor(t, fromHistory = false, defaultKind = 'expense') {
     const checkWallets = canFeature('wallets'), checkCategories = canFeature('categories');
     if (checkWallets || checkCategories) root.querySelector('[role=status]').textContent = 'Загружаем счета и категории…';
     const [walletResult,categoryResult] = await Promise.allSettled([
@@ -284,13 +338,13 @@ export async function renderSecure(root, api) {
       ? '<p>Категории сейчас недоступны. Можно сохранить операцию без категории.</p>' : '';
     paint(`<section><h2>${scope === 'shared' ? 'Общая операция' : 'Личная операция'}</h2><p>${scope === 'shared' ? 'Партнёр увидит сумму и название, а также счёт и категорию, если они выбраны.' : 'Видна только вам.'}</p>
       <form data-form="save" data-id="${esc(t?.id)}"${fromHistory ? ' data-return-history' : ''}>
-      <label>Тип<select name="kind"><option value="expense">Расход</option><option value="income" ${t?.kind === 'income' ? 'selected' : ''}>Доход</option></select></label>
+      <label>Тип<select name="kind"><option value="expense">Расход</option><option value="income" ${(t?.kind ?? defaultKind) === 'income' ? 'selected' : ''}>Доход</option></select></label>
       <label>Сумма, ₽<input inputmode="decimal" name="amount" required value="${t ? (t.amount/100).toFixed(2).replace('.',',') : ''}"></label>
       <label>Название<input name="title" maxlength="150" required value="${esc(t?.title)}"></label>
       <label>Дата<input type="date" name="date" required value="${esc(t?.date || today())}"></label>
       ${walletField(wallets, scope, t?.wallet_id)}${walletWarning}
       <div data-entry-category></div>${categoryWarning}
-      <button data-main>Сохранить</button><button type="button" data-act="cancel">Отмена</button></form></section>`);
+      <button data-main>Сохранить</button><button type="button" data-act="cancel">Отмена</button></form></section>`,'',true);
     const kind = root.querySelector('[name=kind]');
     const slot = root.querySelector('[data-entry-category]');
     const selected = new Map([[t?.kind ?? 'expense',t?.category_id ?? '']]);
@@ -313,11 +367,13 @@ export async function renderSecure(root, api) {
     try { await fn(); }
     catch (e) {
       if (user && !api.session()) {
-        user = pair = trashed = null; entries = []; scope = 'personal';
+        user = pair = trashed = null; entries = []; scope = 'personal'; page = 'home';
+        verifiedBalance = null; balanceHidden = false;
         resetFeatures();
         walletScreen.reset();
         categoryScreen.reset();
         budgetScreen.reset();
+        forecastScreen.reset();
         authMode = 'login';
         const saved = e.balanceRecorded ? 'Корректировка записана. ' : e.transferRecorded ? 'Перевод записан. '
           : e.budgetRecorded ? 'Месячный лимит сохранён. ' : '';
@@ -356,33 +412,58 @@ export async function renderSecure(root, api) {
     if (b.dataset.act === 'feature-refresh') { if (!busy) void checkFeatures(); return; }
     run(async () => {
       const act = b.dataset.act;
+      const menu = b.closest('.sa-account-menu');
+      if (menu) menu.open = false;
       if (act === 'logout') {
         paint('', 'Завершаем сеанс…');
         const logout = api.logout();
-        user = pair = trashed = null; entries = []; scope = 'personal';
+        user = pair = trashed = null; entries = []; scope = 'personal'; page = 'home';
+        verifiedBalance = null; balanceHidden = false;
         resetFeatures();
         walletScreen.reset();
         categoryScreen.reset();
         budgetScreen.reset();
+        forecastScreen.reset();
         authMode = 'login';
         signedOut('Вы вышли из аккаунта.');
         await logout;
         return;
       }
+      if (act === 'home' || act === 'operations' || act === 'plans') {
+        page = act;
+        dashboard();
+        root.querySelector('#sa-title')?.focus();
+        return;
+      }
+      if (act === 'toggle-balance' && verifiedBalance && canFeature('wallets')) {
+        balanceHidden = !balanceHidden;
+        const panel = root.querySelector('[data-secure-statement]');
+        if (panel) {
+          panel.innerHTML = secureStatement(verifiedBalance,scope,balanceHidden,walletBalance,'');
+          panel.querySelector('[data-act=toggle-balance]')?.focus();
+        }
+        return;
+      }
       if (act === 'personal' || act === 'shared') {
         scope = act;
+        if (page === 'wallets') page = 'home';
         await load();
         root.querySelector(`[data-act=${act}]`)?.focus();
         return;
       }
-      if (act === 'wallets' || act.startsWith('wallet-')) return walletScreen.action(act, b.dataset.id);
+      if (act === 'wallets' || act.startsWith('wallet-')) {
+        page = 'wallets';
+        return walletScreen.action(act,b.dataset.id);
+      }
       if (act === 'categories') return categoryScreen.open(scope);
       if (act === 'category-back') { dashboard(); root.querySelector('[data-act=categories]')?.focus(); return; }
       if (act.startsWith('category-')) return categoryScreen.action(act,b.dataset.id);
+      if (act === 'forecast' || act === 'forecast-refresh') return forecastScreen.open(scope);
+      if (act === 'forecast-back') { plans(); root.querySelector('[data-act=forecast]')?.focus(); return; }
       if (act === 'budgets') return budgetScreen.open(scope);
       if (act === 'budget-back') { dashboard(); root.querySelector('[data-act=budgets]')?.focus(); return; }
       if (act.startsWith('budget-')) return budgetScreen.action(act,b.dataset.id);
-      if (act === 'history') return searchHistory();
+      if (act === 'history') { page = 'operations'; return searchHistory(); }
       if (act === 'history-back') { dashboard(); root.querySelector('[data-act=history]')?.focus(); return; }
       if (act === 'trash' || act === 'trash-refresh') return loadTrash();
       if (act === 'restore') {
@@ -401,11 +482,15 @@ export async function renderSecure(root, api) {
         dashboard();
         const target = fromHistory ? root.querySelector('[data-act=history]') : id
           ? [...root.querySelectorAll('[data-act=edit]')].find(button => button.dataset.id === id)
-          : root.querySelector('[data-act=new]');
+          : nav?.querySelector('[data-act=new]');
         (target ?? root.querySelector('#sa-title'))?.focus();
         return;
       }
-      if (act === 'new') return editor();
+      if (act === 'new' || act === 'new-income') {
+        if (scope === 'shared' && !pair) return;
+        if (page !== 'home' && page !== 'operations') page = 'operations';
+        return editor(undefined,false,act === 'new-income' ? 'income' : 'expense');
+      }
       if (act === 'invite') {
         const code = await rpc('pair_invite');
         root.querySelector('#sa-code').textContent = `Код на 24 часа: ${code}. Передайте только партнёру.`;
@@ -430,6 +515,15 @@ ${shared}Операцию можно восстановить в течение 
       await load();
     });
   };
+  root.onkeydown = e => {
+    if (e.key !== 'Escape') return;
+    const menu = root.querySelector('.sa-account-menu[open]');
+    if (!menu?.contains(e.target)) return;
+    e.preventDefault();
+    menu.open = false;
+    menu.querySelector('summary')?.focus();
+  };
+  if (nav) nav.onclick = root.onclick;
   root.onsubmit = e => {
     e.preventDefault();
     const f = e.target, values = Object.fromEntries(new FormData(f));
