@@ -12,11 +12,12 @@
 .secure button[data-main],.secure button[aria-pressed=true] { background:var(--accent); color:var(--on-accent); }
 .secure .sa-tabs { display:flex; gap:6px; }
 .secure .sa-tabs button { flex:1; }
+.secure .sa-areas button { padding-inline:8px; }
 .secure a,.secure summary { color:var(--accent); cursor:pointer; padding:10px 0; }
 .secure article { border-top:1px solid var(--line); padding-top:12px; }
 .secure article small { display:block; margin:4px 0; }
 .secure strong { font-size:clamp(23px,6vw,34px); font-variant-numeric:tabular-nums; }
-.secure [role=alert],.secure [data-act=delete] { color:var(--neg); }
+.secure [role=alert],.secure [data-act=to-trash] { color:var(--neg); }
 .secure [role=alert]:empty,.secure [role=status]:empty { display:none; }
 .secure :focus-visible { outline:3px solid var(--accent); outline-offset:3px; }
 

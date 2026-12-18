@@ -2,6 +2,16 @@
 -- В Auth включите подтверждение почты. Старые records и локальные операции не переносятся.
 -- Здесь суммы и названия хранятся на сервере открытым текстом. Доступ через RPC.
 begin;
+-- Повторный запуск исходной настройки не должен откатывать права и скрытие корзины.
+do $$
+begin
+  if exists (select 1 from pg_catalog.pg_attribute a
+      where a.attrelid = pg_catalog.to_regclass('we_private.entries')
+        and a.attname = 'deleted_at' and not a.attisdropped) then
+    raise exception 'Корзина уже установлена. Не запускайте исходную настройку повторно';
+  end if;
+end $$;
+
 create schema if not exists we_private;
 revoke all on schema we_private from public, anon, authenticated;
 
@@ -32,16 +42,22 @@ alter table we_private.members enable row level security;
 alter table we_private.entries enable row level security;
 revoke all on we_private.members, we_private.entries from public, anon, authenticated;
 
-create or replace function we_private.viewer() returns uuid
-language plpgsql stable set search_path = '' as $$
-declare me uuid := auth.uid();
+-- Установка по умолчанию. Не заменяем viewer, если уже обновили правила входа.
+do $init_viewer$
 begin
-  if not exists (select 1 from auth.users u where u.id = me
-      and u.email_confirmed_at is not null and nullif(u.email, '') is not null) then
-    raise exception 'Войдите с подтверждённой почтой' using errcode = '42501';
+  if pg_catalog.to_regprocedure('we_private.viewer()') is null then
+    create function we_private.viewer() returns uuid
+    language plpgsql stable set search_path = '' as $viewer$
+    declare me uuid := auth.uid();
+    begin
+      if not exists (select 1 from auth.users u where u.id = me
+          and u.email_confirmed_at is not null and nullif(u.email, '') is not null) then
+        raise exception 'Войдите с подтверждённой почтой' using errcode = '42501';
+      end if;
+      return me;
+    end $viewer$;
   end if;
-  return me;
-end $$;
+end $init_viewer$;
 revoke all on function we_private.viewer() from public, anon, authenticated;
 
 create or replace function public.we_pair_state() returns jsonb

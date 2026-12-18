@@ -7,15 +7,28 @@ const today = () => {
   return new Date(+d - d.getTimezoneOffset() * 60000).toISOString().slice(0,10);
 };
 
+const trashDate = new Intl.DateTimeFormat('ru-RU', {dateStyle:'short', timeStyle:'short'});
+
 export async function renderSecure(root, api) {
-  let user, pair, entries = [], scope = 'personal', busy = false;
+  let user, pair, entries = [], trashed = null, scope = 'personal', busy = false;
   let authMode = 'login', authMethod = 'email', pendingPhone = '', smsAllowedAt = 0, resendTimer;
   let phoneStatus = 'unknown', phoneCheck = 0;
   const rpc = (name, args = {}) => api.rpc('we_' + name, args);
+  async function trashRpc(name, args) {
+    try { return await rpc(name, args); }
+    catch (error) {
+      if (error.status === 404) throw Error('Корзина пока не подключена. Попросите администратора обновить SQL для отдельных аккаунтов.');
+      throw error;
+    }
+  }
+  async function changeTrash(name, id) {
+    const result = await trashRpc(name, {p_id:id});
+    if (result?.id !== id) throw Error('Сервер не подтвердил изменение. Обновите список операций.');
+  }
   function paint(content, notice = '') {
     root.innerHTML = `<div class="secure"><header><h1>${user ? 'Мы' : 'Отдельные аккаунты'}</h1>${user ? '<button data-act="logout">Выйти</button>' : ''}</header>
       ${user ? `<p>${user.email ? esc(user.email) : 'Вход по телефону'}</p>` : ''}
-      <p role="status">${esc(notice)}</p><p role="alert" tabindex="-1"></p>${content}</div>`;
+      <p role="status" tabindex="-1">${esc(notice)}</p><p role="alert" tabindex="-1"></p>${content}</div>`;
   }
   function authForm(email, phone) {
     const register = authMode === 'register';
@@ -107,21 +120,51 @@ export async function renderSecure(root, api) {
     clearTimeout(resendTimer);
     await load();
   }
-  function dashboard() {
+  function areas(selected = scope) {
+    const buttons = [['personal', 'Личные'], ['shared', 'Общие'], ['trash', 'Корзина']];
+    return `<div class="sa-tabs sa-areas" role="group" aria-label="Область учёта">${buttons.map(([act, label]) =>
+      `<button data-act="${act}" aria-pressed="${act === selected}">${label}</button>`).join('')}</div>`;
+  }
+  function entryHead(t) {
+    return `<div class="sa-row"><b>${esc(t.title)}</b><b>${t.kind === 'income' ? '+' : '−'}${formatMoney(t.amount)}</b></div>`;
+  }
+  function dashboard(notice = '') {
     const shared = scope === 'shared';
     const list = entries.filter(t => t.scope === scope && (shared || t.owner === user.id));
     const total = list.reduce((sum,t) => sum + (t.kind === 'income' ? t.amount : -t.amount), 0);
     const invite = !pair ? `<section><h2>Общий учёт</h2><p>Создайте пару или введите код партнёра. Личные операции останутся в вашем аккаунте.</p>
       <button data-act="create">Создать пару</button><form data-form="join"><label>Код приглашения<input name="code" required autocomplete="off"></label><button>Присоединиться</button></form></section>`
       : pair.members === 1 ? '<section><h2>Пригласить партнёра</h2><button data-act="invite">Получить код</button><p id="sa-code" aria-live="polite"></p></section>' : '';
-    paint(`<div class="sa-tabs" role="group" aria-label="Область учёта"><button data-act="personal" aria-pressed="${!shared}">Личные</button><button data-act="shared" aria-pressed="${shared}">Общие</button></div>
+    paint(`${areas()}
       ${shared ? invite : ''}
       ${shared && !pair ? '' : `<section><p>${shared ? 'Общий' : 'Личный'} баланс за всё время</p><strong>${formatMoney(total)}</strong>
         <button data-main data-act="new">Добавить операцию</button></section>
         <section><div class="sa-row"><h2>Операции</h2><button data-act="refresh">Обновить</button></div>
-        ${list.map(t => `<article><div class="sa-row"><b>${esc(t.title)}</b><b>${t.kind === 'income' ? '+' : '−'}${formatMoney(t.amount)}</b></div>
+        ${list.map(t => `<article>${entryHead(t)}
           <small>${esc(t.date)} · ${t.owner === user.id ? 'Вы' : 'Партнёр'}</small>
-          ${t.owner === user.id ? `<div class="sa-row"><button data-act="edit" data-id="${esc(t.id)}">Изменить</button><button data-act="delete" data-id="${esc(t.id)}">Удалить</button></div>` : ''}</article>`).join('') || '<p>Здесь появятся доходы и расходы.</p>'}</section>`}`);
+          ${t.owner === user.id ? `<div class="sa-row"><button data-act="edit" data-id="${esc(t.id)}">Изменить</button><button data-act="to-trash" data-id="${esc(t.id)}" aria-label="В корзину: ${esc(t.title)}">В корзину</button></div>` : ''}</article>`).join('') || '<p>Здесь появятся доходы и расходы.</p>'}</section>`}`, notice);
+  }
+  function trashDashboard(notice = '') {
+    const items = trashed?.map(t => {
+      const until = new Date(t.expires_at);
+      const expiry = t.expires_at && Number.isFinite(+until)
+        ? `<small>Можно восстановить до <time datetime="${esc(t.expires_at)}">${esc(trashDate.format(until))}</time></small>` : '';
+      return `<article>${entryHead(t)}<small>${esc(t.date)} · ${t.scope === 'shared' ? 'Общая' : 'Личная'}</small>
+        ${expiry}<button data-act="restore" data-id="${esc(t.id)}" aria-label="Восстановить: ${esc(t.title)}">Восстановить</button></article>`;
+    }).join('');
+    paint(`${areas('trash')}<section aria-labelledby="sa-trash-title">
+      <div class="sa-row"><h2 id="sa-trash-title" tabindex="-1">Корзина</h2><button data-act="trash-refresh">Обновить</button></div>
+      <p>Здесь только ваши операции. Их можно восстановить в течение 30 дней.</p>
+      ${items ?? ''}${items === '' ? '<p>Корзина пуста.</p>' : ''}</section>`, notice);
+  }
+  async function loadTrash() {
+    trashed = null;
+    trashDashboard('Загружаем корзину…');
+    const list = await trashRpc('entry_trash');
+    if (!Array.isArray(list)) throw Error('Не удалось загрузить корзину. Попробуйте ещё раз.');
+    trashed = list.filter(t => t?.owner === user.id);
+    trashDashboard();
+    root.querySelector('#sa-trash-title')?.focus();
   }
   function editor(t) {
     paint(`<section><h2>${scope === 'shared' ? 'Общая операция' : 'Личная операция'}</h2><p>${scope === 'shared' ? 'Партнёр увидит сумму и название.' : 'Видна только вам.'}</p>
@@ -134,6 +177,7 @@ export async function renderSecure(root, api) {
     root.querySelector('[name=amount]').focus();
   }
   async function load() {
+    trashed = null;
     paint('<button data-act="refresh">Повторить загрузку</button>', 'Загружаем операции…');
     [pair, entries] = await Promise.all([rpc('pair_state'), rpc('entry_list')]);
     dashboard();
@@ -145,7 +189,7 @@ export async function renderSecure(root, api) {
     try { await fn(); }
     catch (e) {
       if (user && !api.session()) {
-        user = pair = null; entries = []; scope = 'personal';
+        user = pair = trashed = null; entries = []; scope = 'personal';
         authMode = 'login';
         return signedOut('Сессия истекла. Войдите снова.');
       }
@@ -184,13 +228,28 @@ export async function renderSecure(root, api) {
       if (act === 'logout') {
         paint('', 'Завершаем сеанс…');
         const logout = api.logout();
-        user = pair = null; entries = []; scope = 'personal';
+        user = pair = trashed = null; entries = []; scope = 'personal';
         authMode = 'login';
         signedOut('Вы вышли из аккаунта.');
         await logout;
         return;
       }
-      if (act === 'personal' || act === 'shared') { scope = act; return load(); }
+      if (act === 'personal' || act === 'shared') {
+        scope = act;
+        await load();
+        root.querySelector(`[data-act=${act}]`)?.focus();
+        return;
+      }
+      if (act === 'trash' || act === 'trash-refresh') return loadTrash();
+      if (act === 'restore') {
+        const t = trashed?.find(t => t.id === b.dataset.id && t.owner === user.id);
+        if (!t) return;
+        await changeTrash('entry_restore', t.id);
+        trashed = trashed.filter(x => x.id !== t.id);
+        trashDashboard(t.scope === 'shared' ? 'Операция восстановлена в общем журнале.' : 'Операция восстановлена в личном журнале.');
+        root.querySelector('[role=status]')?.focus();
+        return;
+      }
       if (act === 'cancel') return dashboard();
       if (act === 'new') return editor();
       if (act === 'invite') {
@@ -199,12 +258,20 @@ export async function renderSecure(root, api) {
         return;
       }
       if (act === 'create') await rpc('pair_create');
-      if (act === 'edit' || act === 'delete') {
+      if (act === 'edit' || act === 'to-trash') {
         const t = entries.find(t => t.id === b.dataset.id && t.owner === user.id);
         if (!t) return;
         if (act === 'edit') return editor(t);
-        if (!confirm(`Удалить «${t.title}» на ${formatMoney(t.amount)}?`)) return;
-        await rpc('entry_delete', {p_id:t.id});
+        const shared = t.scope === 'shared' ? 'Партнёр тоже перестанет её видеть. ' : '';
+        if (!confirm(`Переместить «${t.title}» на ${formatMoney(t.amount)} в корзину?
+
+${shared}Операцию можно восстановить в течение 30 дней.`)) return;
+        // На старой схеме прежний RPC удаляет навсегда. Не подменяем им перенос в корзину.
+        await changeTrash('entry_to_trash', t.id);
+        entries = entries.filter(x => x.id !== t.id);
+        dashboard('Операция в корзине. Её можно восстановить в течение 30 дней.');
+        root.querySelector('[role=status]')?.focus();
+        return;
       }
       await load();
     });
