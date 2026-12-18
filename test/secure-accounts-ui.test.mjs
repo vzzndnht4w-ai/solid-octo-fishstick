@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { renderSecure } from '../screens/secureAccounts.js';
 
 test('setup distinguishes saving local settings from a verified connection', async () => {
-  const root = { innerHTML: '', setAttribute() {}, removeAttribute() {} };
+  const root = { innerHTML: '', setAttribute() {}, removeAttribute() {}, querySelector: () => null };
   let cfg, calls = 0;
   const api = {
     settings: () => cfg,

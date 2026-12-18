@@ -19,3 +19,5 @@
 .secure [role=alert],.secure [data-act=delete] { color:var(--neg); }
 .secure [role=alert]:empty,.secure [role=status]:empty { display:none; }
 .secure :focus-visible { outline:3px solid var(--accent); outline-offset:3px; }
+
+.secure button:disabled { opacity:.65; cursor:default; }
