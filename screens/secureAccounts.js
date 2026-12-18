@@ -16,7 +16,7 @@ export async function renderSecure(root, api) {
   let phoneStatus = 'unknown', phoneCheck = 0;
   const rpc = (name, args = {}) => api.rpc('we_' + name, args);
   const walletScreen = createWalletScreen({
-    root, rpc, userId:() => user?.id, canShare:() => Boolean(pair),
+    root, rpc, today, userId:() => user?.id, canShare:() => Boolean(pair),
     render:(content, notice) => paint(`${areas('wallets')}${content}`, notice, true),
   });
   async function trashRpc(name, args) {
@@ -206,7 +206,9 @@ export async function renderSecure(root, api) {
         user = pair = trashed = null; entries = []; scope = 'personal';
         walletScreen.reset();
         authMode = 'login';
-        return signedOut('Сессия истекла. Войдите снова.');
+        return signedOut(e.transferRecorded
+          ? 'Перевод записан. Сессия истекла. Войдите снова, чтобы открыть журнал.'
+          : 'Сессия истекла. Войдите снова.');
       }
       root.querySelector('[role=status]').textContent = '';
       const alert = root.querySelector('[role=alert]');
@@ -321,6 +323,7 @@ ${shared}Операцию можно восстановить в течение 
           return openAccount();
         case 'join': await rpc('pair_join', {p_code:values.code.trim()}); break;
         case 'wallet-save': return walletScreen.save(f, values);
+        case 'wallet-transfer-save': return walletScreen.transfer(f, values);
         case 'save': {
           const amount = parseMoney(values.amount);
           if (!amount || !values.title.trim()) throw new Error('Укажите положительную сумму и название.');

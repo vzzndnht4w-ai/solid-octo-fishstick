@@ -30,6 +30,7 @@ jobs:
       - run: python test/mobile-smoke.py
       - run: python test/phone-registration-browser.py
       - run: python test/secure-wallets-browser.py
+      - run: python test/secure-transfers-browser.py
   deploy:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     needs: [test, browser]

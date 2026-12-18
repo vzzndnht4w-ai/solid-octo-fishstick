@@ -4,11 +4,13 @@
 // Данные auth.users и auth.uid() изолированы от настоящего Supabase.
 import {PGlite} from '@electric-sql/pglite';
 import {readFileSync} from 'node:fs';
+import {randomUUID} from 'node:crypto';
 import assert from 'node:assert/strict';
 const db = new PGlite();
 const sql = readFileSync(new URL('../docs/accounts-auth.sql', import.meta.url),'utf8');
 const upgrade = readFileSync(new URL('../docs/accounts-auth-phone.sql', import.meta.url),'utf8');
 const walletsUpgrade = readFileSync(new URL('../docs/accounts-auth-wallets.sql',import.meta.url),'utf8');
+const transfersUpgrade = readFileSync(new URL('../docs/accounts-auth-transfers.sql',import.meta.url),'utf8');
 await db.exec(`create role authenticated; create role anon; create schema auth;
 create table auth.users(id uuid primary key, email text, email_confirmed_at timestamptz,
   phone text, phone_confirmed_at timestamptz, is_anonymous boolean not null default false);
@@ -76,6 +78,8 @@ assert.ok(!beforeUpgradePartner.some(row => row.id === keptPersonal.id));
 const trashUpgrade = readFileSync(new URL('../docs/accounts-auth-trash.sql',import.meta.url),'utf8');
 await db.exec('reset role');
 await assert.rejects(db.exec(walletsUpgrade),/Сначала установите SQL корзины/);
+await db.exec('rollback');
+await assert.rejects(db.exec(transfersUpgrade),/Сначала установите SQL счетов/);
 await db.exec('rollback');
 await db.exec(trashUpgrade);
 await login(6);
@@ -273,5 +277,131 @@ assert.equal((await walletFrom(newWallet.id)).balance,'0');
 await login(1);
 assert.equal(await walletFrom(newWallet.id),undefined);
 assert.equal((await walletFrom(sharedWallet.id)).balance,'61');
+
+// The transfer migration is additive. Snapshot pre-upgrade income, expenses, and balances.
+await login(1);
+const pocket = await wallet('personal','Сейф','cash');
+const walletLedger = await rpc('wallet_list');
+const existingLedger = await rpc('entry_list');
+await db.exec('reset role');await db.exec(transfersUpgrade);await db.exec(transfersUpgrade);
+await login(1);
+assert.deepEqual(await rpc('wallet_list'),walletLedger);
+assert.deepEqual(await rpc('entry_list'),existingLedger);
+assert.deepEqual(await rpc('transfer_list'),[]);
+const move = (from,to,amount=10,id=randomUUID(),title='Тест',date='2026-06-02') =>
+  rpc('transfer_create',[id,date,amount,title,from,to]);
+const denial = {code:'42501',message:'Для перевода нужны два доступных счёта в одной области'};
+const exact = async (id,expected)=>assert.equal((await walletFrom(id)).balance,String(expected));
+await assert.rejects(move(pocket.id,pocket.id),{code:'22023'});
+await assert.rejects(move(null,pocket.id),{code:'22023'});
+await assert.rejects(move(pocket.id,personalWallet.id,10,null),{code:'22023'});
+await assert.rejects(move(pocket.id,personalWallet.id,0),{code:'22023'});
+await assert.rejects(move(pocket.id,personalWallet.id,-1),{code:'22023'});
+await assert.rejects(move(pocket.id,personalWallet.id,'9007199254740992'),{code:'22023'});
+await assert.rejects(move(pocket.id,personalWallet.id,10,randomUUID(),'x'.repeat(151)),{code:'22023'});
+await assert.rejects(move(pocket.id,personalWallet.id,10,randomUUID(),null,'2026-02-29'),{code:'22008'});
+await assert.rejects(move(pocket.id,personalWallet.id,10,randomUUID(),null,null),{code:'22023'});
+await assert.rejects(move(pocket.id,randomUUID()),denial);
+await assert.rejects(move(pocket.id,sharedWallet.id),denial);
+await assert.rejects(move(sharedWallet.id,newWallet.id),denial);
+assert.deepEqual(await rpc('transfer_list'),[]);
+assert.deepEqual(await rpc('wallet_list'),walletLedger);
+await assert.rejects(db.exec('select * from we_private.transfers'),{code:'42501'});
+
+const starting = 2n*BigInt(large)-7n;
+const personalMoveId = randomUUID();
+const personalMove = await move(personalWallet.id,pocket.id,large,personalMoveId,' Забрать наличные ');
+assert.deepEqual(personalMove,{
+  id:personalMoveId,owner:personalWallet.owner,scope:'personal',kind:'transfer',date:'2026-06-02',
+  amount:large,title:'Забрать наличные',from_wallet_id:personalWallet.id,to_wallet_id:pocket.id,
+});
+assert.deepEqual(await move(personalWallet.id,pocket.id,large,personalMoveId,'Забрать наличные'),personalMove);
+await assert.rejects(move(personalWallet.id,pocket.id,large-1,personalMoveId,'Забрать наличные'),{code:'42501'});
+await assert.rejects(move(pocket.id,personalWallet.id,large,personalMoveId,'Забрать наличные'),{code:'42501'});
+await assert.rejects(move(personalWallet.id,pocket.id,large,personalMoveId,'Другая подпись'),{code:'42501'});
+await exact(personalWallet.id,starting-BigInt(large));
+await exact(pocket.id,large);
+assert.deepEqual(await rpc('transfer_list'),[personalMove]);
+assert.deepEqual(await rpc('entry_list'),existingLedger);
+await assert.rejects(rpc('entry_delete',[personalMove.id]),{code:'42501'});
+
+// Archive both directions; retry still works and does not create another movement.
+await archive(pocket.id);
+await assert.rejects(move(pocket.id,personalWallet.id),denial);
+await assert.rejects(move(personalWallet.id,pocket.id),denial);
+assert.deepEqual(await move(personalWallet.id,pocket.id,large,personalMoveId,'Забрать наличные'),personalMove);
+await exact(pocket.id,large);
+await archive(pocket.id,false);
+const empty = await wallet('personal','Пустой счёт','other');
+const negative = await move(empty.id,pocket.id,23,randomUUID(),null,'2028-02-29');
+assert.equal(negative.title,'');
+await exact(empty.id,-23);
+await exact(pocket.id,BigInt(large)+23n);
+const totals = await rpc('wallet_list');
+assert.equal(totals.filter(w=>w.scope==='personal').reduce((n,w)=>n+BigInt(w.balance),0n),starting);
+
+// The transaction rolls both legs back; the old save still preserves wallet links.
+const aborted = randomUUID();
+const count = (await rpc('transfer_list')).length;
+await db.exec('begin');
+await move(empty.id,pocket.id,100,aborted);
+await exact(empty.id,-123);
+await exact(pocket.id,BigInt(large)+123n);
+await db.exec('rollback');
+await exact(empty.id,-23);
+await exact(pocket.id,BigInt(large)+23n);
+assert.equal((await rpc('transfer_list')).length,count);
+assert.deepEqual(await rpc('entry_list'),existingLedger);
+assert.equal((await save('shared',sharedLinked.id,101)).wallet_id,sharedWallet.id);
+
+await login(6);
+assert.deepEqual(await rpc('transfer_list'),[]);
+await assert.rejects(move(personalWallet.id,pocket.id),denial);
+const destination = await wallet('shared','Общие покупки');
+const pairMovement = await move(newWallet.id,destination.id,95);
+assert.equal(pairMovement.scope,'shared');
+await exact(newWallet.id,-95);
+await exact(destination.id,95);
+await login(3);
+assert.deepEqual(await rpc('transfer_list'),[pairMovement]);
+await exact(newWallet.id,-95);
+await exact(destination.id,95);
+await assert.rejects(move(newWallet.id,destination.id,95,pairMovement.id),{code:'42501'});
+await assert.rejects(move(newWallet.id,sharedWallet.id),denial);
+await login(1);
+assert.ok(!(await rpc('transfer_list')).some(t=>t.id===pairMovement.id));
+await login(5);
+await assert.rejects(rpc('transfer_list'),{code:'42501'});
+await assert.rejects(move(newWallet.id,destination.id),{code:'42501'});
+await db.exec('reset role; set role anon');
+await assert.rejects(rpc('transfer_list'),{code:'42501'});
+await assert.rejects(move(newWallet.id,destination.id),{code:'42501'});
+
+// Synthetic re-pairing cannot expose old transfers or recognize a former pair's retry.
+await login(4);
+const laterPair = await rpc('pair_create');
+const laterInvite = await rpc('pair_invite');
+await db.exec('reset role');
+await db.query('delete from we_private.members where user_id=$1',[pairMovement.owner]);
+await login(6);
+assert.deepEqual(await rpc('pair_join',[laterInvite]),{id:laterPair.id,members:2});
+assert.deepEqual(await rpc('transfer_list'),[]);
+await assert.rejects(move(newWallet.id,destination.id,95,pairMovement.id),denial);
+await login(4);
+assert.deepEqual(await rpc('transfer_list'),[]);
+await login(3);
+assert.deepEqual(await rpc('transfer_list'),[pairMovement]);
+await exact(newWallet.id,-95);
+await exact(destination.id,95);
+
+// Reapplying transfers keeps balances, while the shipped earlier wallet setup refuses rollback.
+await db.exec('reset role');
+await assert.rejects(db.exec(walletsUpgrade),/Переводы уже установлены/);
+await db.exec('rollback');
+await db.exec(transfersUpgrade);
+await login(3);
+await exact(newWallet.id,-95);
+await exact(destination.id,95);
+assert.deepEqual(await rpc('transfer_list'),[pairMovement]);
 
 console.log('PASS');await db.close();

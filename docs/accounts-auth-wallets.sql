@@ -3,6 +3,9 @@
 begin;
 do $$
 begin
+  if pg_catalog.to_regclass('we_private.transfers') is not null then
+    raise exception 'Переводы уже установлены. Не запускайте исходную настройку счетов повторно';
+  end if;
   if not exists (select 1 from pg_catalog.pg_attribute a
       where a.attrelid = pg_catalog.to_regclass('we_private.entries')
         and a.attname = 'deleted_at' and not a.attisdropped) then

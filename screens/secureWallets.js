@@ -1,4 +1,5 @@
 // Только данные авторизованного журнала. Этот экран не связывается со старым хранилищем.
+import { parseMoney } from '../ledger.js';
 const KINDS = Object.freeze({cash:'Наличные', card:'Карта', other:'Другой счёт'});
 const esc = v => String(v ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
 const integers = new Intl.NumberFormat('ru-RU');
@@ -14,7 +15,8 @@ async function walletRpc(rpc, name, args) {
   try { return await rpc(name, args); }
   catch (error) {
     if (error?.status !== 404) throw error;
-    throw Object.assign(Error('Счета пока не подключены. Попросите администратора обновить SQL для отдельных аккаунтов.'), {status:404});
+    const feature = name.startsWith('transfer_') ? 'Переводы' : 'Счета';
+    throw Object.assign(Error(`${feature} пока не подключены. Попросите администратора обновить SQL для отдельных аккаунтов.`), {status:404});
   }
 }
 
@@ -43,8 +45,8 @@ export function entryRequest(params, choice, current) {
     : ['entry_save', params];
 }
 
-export function createWalletScreen({root, rpc, render, userId, canShare}) {
-  let wallets = null;
+export function createWalletScreen({root, rpc, render, today, userId, canShare}) {
+  let wallets = null, transfers = null, pendingTransfer = null;
   const focus = selector => root.querySelector(selector)?.focus();
 
   function row(w) {
@@ -61,8 +63,8 @@ export function createWalletScreen({root, rpc, render, userId, canShare}) {
     const section = (title, items, empty) => `<section><h2>${title}</h2>${items.map(row).join('') || `<p>${empty}</p>`}</section>`;
     render(`<section aria-labelledby="sa-wallets-title"><div class="sa-row">
       <h2 id="sa-wallets-title" tabindex="-1">Счета и кошельки</h2><button data-act="wallet-refresh">Обновить</button></div>
-      <p>Остаток счёта меняют только операции, в которых он выбран.</p>
-      ${wallets ? '<button data-main data-act="wallet-new">Добавить счёт</button>' : ''}</section>
+      <p>Остаток учитывает операции по счёту и переводы между счетами.</p>
+      ${wallets ? '<button data-main data-act="wallet-new">Добавить счёт</button><button data-act="wallet-transfers">Переводы между счетами</button>' : ''}</section>
       ${wallets ? section('Личные счета', active.filter(w => w.scope === 'personal'), 'Личных счетов пока нет.') +
         section('Общие счета', active.filter(w => w.scope === 'shared'), canShare() ? 'Общих счетов пока нет.' : 'Сначала создайте пару во вкладке «Общие».') +
         (archived.length ? section('Архив счетов', archived, '') : '') : ''}`, notice);
@@ -87,9 +89,113 @@ export function createWalletScreen({root, rpc, render, userId, canShare}) {
     focus('[name=name]');
   }
   const ownWallet = id => wallets?.find(w => w.id === id && w.owner === userId());
+  const inScope = (wallet, scope) => wallet.scope === scope && (scope === 'shared' ? canShare() : wallet.owner === userId());
+  const transferWallets = scope => ['personal','shared'].includes(scope)
+    ? wallets?.filter(w => inScope(w, scope) && !w.archived_at) ?? [] : [];
+  const transferAccountName = (id, scope) => wallets?.find(w => w.id === id && inScope(w, scope))?.name ?? 'Счёт';
+
+  function transferHistory(notice = '') {
+    const personal = transferWallets('personal').length >= 2, shared = transferWallets('shared').length >= 2;
+    const items = transfers?.map(t => `<article><div class="sa-row"><b>${esc(t.title || 'Перевод')}</b><b>${walletBalance(String(t.amount))}</b></div>
+      <small>${esc(t.date)} · ${t.scope === 'shared' ? 'Общий перевод' : 'Личный перевод'} · ${t.owner === userId() ? 'Вы' : 'Партнёр'}</small>
+      <p>${esc(transferAccountName(t.from_wallet_id,t.scope))} → ${esc(transferAccountName(t.to_wallet_id,t.scope))}</p></article>`).join('');
+    render(`<section aria-labelledby="sa-transfers-title"><div class="sa-row">
+      <h2 id="sa-transfers-title" tabindex="-1">Переводы между счетами</h2><button data-act="wallet-transfers">Обновить</button></div>
+      <p>Это записи в журнале, не банковские переводы. Доходы и расходы не меняются.</p>
+      ${pendingTransfer ? '<button data-main data-act="wallet-transfer-resume">Продолжить запись перевода</button>'
+        : transfers ? `${personal ? '<button data-main data-act="wallet-transfer-new" data-id="personal">Записать личный перевод</button>' : ''}
+          ${shared ? '<button data-main data-act="wallet-transfer-new" data-id="shared">Записать общий перевод</button>' : ''}
+          ${!personal && !shared ? '<p>Для нового перевода нужны два активных счёта в одной области.</p>' : ''}` : ''}
+      ${items ?? ''}${items === '' ? '<p>Переводов пока нет.</p>' : ''}</section>`, notice);
+  }
+  async function loadTransfers(notice = '') {
+    transfers = null;
+    transferHistory(notice || 'Загружаем переводы…');
+    const [list, latestWallets] = await Promise.all([walletRpc(rpc, 'transfer_list'), fetchWallets(rpc, userId())]);
+    if (!Array.isArray(list)) throw Error('Не удалось загрузить переводы. Попробуйте ещё раз.');
+    wallets = latestWallets;
+    const readable = new Map(wallets.map(w => [w.id,w]));
+    transfers = list.filter(t => {
+      if (!t || !['personal','shared'].includes(t.scope) || t.scope === 'personal' && t.owner !== userId()) return false;
+      const from = readable.get(t.from_wallet_id), to = readable.get(t.to_wallet_id);
+      return from && to && inScope(from, t.scope) && inScope(to, t.scope);
+    });
+    const pending = pendingTransfer?.params;
+    if (pending && transfers.some(t => t.id === pending.p_id && t.owner === userId() &&
+      ['date','amount','title','from_wallet_id','to_wallet_id'].every(k => String(t[k] ?? '') === String(pending['p_'+k])))) {
+      pendingTransfer = null;
+      notice ||= 'Перевод уже записан. Доходы и расходы не изменились.';
+    }
+    transferHistory(notice);
+    focus(notice ? '[role=status]' : '#sa-transfers-title');
+  }
+
+  function transferEditor(scope, old = {}) {
+    const open = pendingTransfer?.params;
+    if (open) {
+      render(`<section aria-labelledby="sa-transfer-editor-title"><h2 id="sa-transfer-editor-title">Запись перевода не подтверждена</h2>
+        <p>${esc(transferAccountName(open.p_from_wallet_id,pendingTransfer.scope))} → ${esc(transferAccountName(open.p_to_wallet_id,pendingTransfer.scope))} · ${walletBalance(String(open.p_amount))}</p>
+        <p>Повтор без дубликата доступен, пока эта страница открыта. После закрытия сначала проверьте историю переводов.</p>
+        <form data-form="wallet-transfer-save" data-retry="true">
+        <button data-main data-transfer-retry>Повторить запись</button><button type="button" data-act="wallet-transfers">К истории переводов</button></form></section>`);
+      focus('[data-transfer-retry]');
+      return;
+    }
+    const available = transferWallets(scope);
+    const options = selected => '<option value="">Выберите счёт</option>' +
+      available.map(w => `<option value="${esc(w.id)}" ${selected === w.id ? 'selected' : ''}>${esc(w.name)}</option>`).join('');
+    render(`<section aria-labelledby="sa-transfer-editor-title"><h2 id="sa-transfer-editor-title">${scope === 'shared' ? 'Общий перевод' : 'Личный перевод'}</h2>
+      <p>Записываем движение между счетами. Банковский перевод не выполняется.</p>
+      <form data-form="wallet-transfer-save" data-scope="${scope}">
+      <label>Со счёта<select name="from_wallet_id" required>${options(old.p_from_wallet_id)}</select></label>
+      <label>На счёт<select name="to_wallet_id" required>${options(old.p_to_wallet_id)}</select></label>
+      <label>Сумма, ₽<input name="amount" inputmode="decimal" required value="${old.p_amount != null ? String(old.p_amount / 100).replace('.', ',') : ''}"></label>
+      <label>Дата<input name="date" type="date" required value="${esc(old.p_date || today())}"></label>
+      <label>Название (необязательно)<input name="title" maxlength="150" value="${esc(old.p_title)}"></label>
+      <button data-main>Записать перевод</button><button type="button" data-act="wallet-transfers">Отмена</button></form></section>`);
+    focus('[name=from_wallet_id]');
+  }
+
+  async function transfer(form, values) {
+    if (!pendingTransfer) {
+      const scope = form.dataset.scope;
+      const available = transferWallets(scope);
+      const from = values.from_wallet_id, to = values.to_wallet_id;
+      const amount = parseMoney(values.amount);
+      const title = values.title?.trim() ?? '';
+      if (from === to || !available.some(w => w.id === from) || !available.some(w => w.id === to))
+        throw Error('Выберите два разных активных счёта в одной области.');
+      if (!Number.isSafeInteger(amount) || amount <= 0) throw Error('Укажите положительную сумму.');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(values.date) || title.length > 150) throw Error('Проверьте дату и название.');
+      pendingTransfer = {scope, params:{p_id:crypto.randomUUID(), p_date:values.date, p_amount:amount,
+        p_title:title, p_from_wallet_id:from, p_to_wallet_id:to}};
+    }
+    const {scope, params} = pendingTransfer;
+    root.querySelector('[role=status]').textContent = 'Записываем перевод…';
+    try {
+      const result = await walletRpc(rpc, 'transfer_create', params);
+      if (result?.id !== params.p_id) throw Error('Сервер не подтвердил запись.');
+    } catch (error) {
+      if ([400,401,403,404,409,422].includes(error?.status)) {
+        pendingTransfer = null;
+        if (form.dataset.retry) transferEditor(scope, params);
+        throw error;
+      }
+      transferEditor(scope);
+      throw Error('Не удалось подтвердить запись. Повторите запись: будет отправлен тот же запрос.');
+    }
+    pendingTransfer = null;
+    try { await loadTransfers('Перевод записан. Доходы и расходы не изменились.'); }
+    catch (error) {
+      throw Object.assign(Error('Перевод записан, но история не обновилась. Нажмите «Обновить».', {cause:error}), {transferRecorded:true});
+    }
+  }
   async function action(act, id) {
     if (act === 'wallets' || act === 'wallet-refresh') return load();
     if (act === 'wallet-cancel') { dashboard(); focus('#sa-wallets-title'); return; }
+    if (act === 'wallet-transfers') return loadTransfers();
+    if (act === 'wallet-transfer-resume' && pendingTransfer) return transferEditor(pendingTransfer.scope);
+    if (act === 'wallet-transfer-new' && transfers && transferWallets(id).length >= 2) return transferEditor(id);
     if (!wallets) return;
     if (act === 'wallet-new') return editor();
     const wallet = ownWallet(id);
@@ -115,5 +221,5 @@ export function createWalletScreen({root, rpc, render, userId, canShare}) {
     });
     await load('Счёт сохранён.');
   }
-  return {action, save, reset: () => { wallets = null; }};
+  return {action, save, transfer, reset: () => { wallets = transfers = pendingTransfer = null; }};
 }
