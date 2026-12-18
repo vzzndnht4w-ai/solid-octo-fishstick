@@ -1,6 +1,6 @@
 import { parseMoney, formatMoney } from '../ledger.js';
 import { normalizePhone, phoneCooldownMs } from '../lib/auth.js';
-import { createWalletScreen, entryRequest, fetchWallets, walletField } from './secureWallets.js';
+import { createWalletScreen, entryRequest, fetchWallets, walletBalance, walletField } from './secureWallets.js';
 import { createBudgetScreen } from './secureBudgets.js';
 import { categorizedEntryRequest, categoryField, createCategoryScreen, fetchCategories } from './secureCategories.js';
 import { historyEntries, mountHistory } from './secureHistory.js';
@@ -12,6 +12,19 @@ const today = () => {
 };
 
 const trashDate = new Intl.DateTimeFormat('ru-RU', {dateStyle:'short', timeStyle:'short'});
+
+// we_entry_list supplies active income/expense rows with individually safe integer amounts.
+// Their combined value need not be a safe Number. An unreadable row must not become a zero.
+export function entryNetMinor(rows) {
+  let total = 0n;
+  for (const row of rows) {
+    if (!row || !Number.isSafeInteger(row.amount) || row.amount <= 0 ||
+        (row.kind !== 'income' && row.kind !== 'expense')) return null;
+    const amount = BigInt(row.amount);
+    total += row.kind === 'income' ? amount : -amount;
+  }
+  return total;
+}
 
 export async function renderSecure(root, api) {
   let user, pair, entries = [], trashed = null, scope = 'personal', busy = false;
@@ -153,13 +166,15 @@ export async function renderSecure(root, api) {
   function dashboard(notice = '') {
     const shared = scope === 'shared';
     const list = entries.filter(t => t.scope === scope && (shared || t.owner === user.id));
-    const total = list.reduce((sum,t) => sum + (t.kind === 'income' ? t.amount : -t.amount), 0);
+    const net = entryNetMinor(list);
     const invite = !pair ? `<section><h2>Общий учёт</h2><p>Создайте пару или введите код партнёра. Личные операции останутся в вашем аккаунте.</p>
       <button data-act="create">Создать пару</button><form data-form="join"><label>Код приглашения<input name="code" required autocomplete="off"></label><button>Присоединиться</button></form></section>`
       : pair.members === 1 ? '<section><h2>Пригласить партнёра</h2><button data-act="invite">Получить код</button><p id="sa-code" aria-live="polite"></p></section>' : '';
     paint(`${areas()}
       ${shared ? invite : ''}
-      ${shared && !pair ? '' : `<section><p>${shared ? 'Общий' : 'Личный'} баланс за всё время</p><strong>${formatMoney(total)}</strong>
+      ${shared && !pair ? '' : `<section aria-labelledby="sa-net-label"><p id="sa-net-label">${shared ? 'Общие' : 'Личные'} операции: доходы минус расходы</p>
+        <strong>${walletBalance(net?.toString())}</strong>
+        <p>${net === null ? 'Не удалось рассчитать итог. Обновите журнал.' : 'Это итог операций, не остаток на счетах. Начальные остатки, сверки и переводы сюда не входят.'}</p>
         <button data-main data-act="new">Добавить операцию</button></section>
         <section><div class="sa-row"><h2>Операции</h2><div class="sa-head-actions">
           <button data-act="history">Поиск и фильтры</button><button data-act="categories">Категории</button><button data-act="budgets">Бюджеты</button><button data-act="refresh">Обновить</button></div></div>

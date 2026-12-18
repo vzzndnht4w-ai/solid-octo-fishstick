@@ -26,8 +26,10 @@ def check(browser, base):
     ]
     entry = {"id":"real-ledger-fixture","owner":"author","kind":"income","scope":"personal","title":"Доход без счёта",
              "date":"2026-01-01","amount":1070,"wallet_id":None}
-    balances = {"own":0,"partner":0,"archive":500,"shared":3000}
-    can_open = {"own","partner"}
+    shared_entry = {**entry,"id":"shared-expense","kind":"expense","scope":"shared",
+                    "title":"Общий расход","amount":315}
+    balances = {"own":0,"partner":1300,"archive":500,"shared":3000}
+    can_open = {"own"}
     written, sends, page_errors = {}, [], []
     drop_response, enabled = True, True
 
@@ -54,7 +56,7 @@ def check(browser, base):
             if name == "we_pair_state":
                 result = {"id":"pair","members":2}
             elif name == "we_entry_list":
-                result = [entry] if actor == "author" else []
+                result = [entry, shared_entry] if actor == "author" else [shared_entry]
             elif name == "we_wallet_list":
                 result = [{**w,"balance":str(balances[w["id"]]),
                            **({"opening_available":w["id"] in can_open} if enabled else {})}
@@ -112,6 +114,14 @@ def check(browser, base):
 
     ca, author = signed_in("author",320,"dark")
     cb, partner = signed_in("partner",390,"light")
+    for page,net in ((author,"10,70 ₽"),(partner,"0 ₽")):
+        card = page.get_by_role("region",name="Личные операции: доходы минус расходы")
+        expect(card.locator("strong")).to_have_text(net)
+        expect(card).to_contain_text("не остаток на счетах")
+        button(page,"Общие").click()
+        shared_card = page.get_by_role("region",name="Общие операции: доходы минус расходы")
+        expect(shared_card.locator("strong")).to_have_text("−3,15 ₽")
+        button(page,"Личные").click()
     button(author,"Счета").click()
     expect(author.get_by_text("Общий счёт",exact=True)).to_be_visible()
     expect(button(author,"Сверить остаток: Общий счёт")).to_have_count(0)
@@ -157,6 +167,7 @@ def check(browser, base):
     expect(author.locator("article").filter(has_text="Начальный остаток")).to_contain_text("Старт")
     button(partner,"Счета").click()
     expect(partner.get_by_text("Личный кошелёк",exact=True)).to_have_count(0)
+    expect(partner.locator("article").filter(has_text="Счёт партнёра")).to_contain_text("13 ₽")
     button(partner,"Корректировки остатков").click()
     expect(partner.get_by_text("Корректировок пока нет.",exact=True)).to_be_visible()
     for page,width in ((author,320),(partner,390)):
