@@ -16,6 +16,12 @@ class Handler(SimpleHTTPRequestHandler):
         pass
 
 
+def snap(page, folder, name):
+    page.evaluate("document.activeElement?.blur(); window.scrollTo(0, 0)")
+    page.wait_for_function("window.scrollY === 0")
+    page.screenshot(path=str(folder/name),full_page=False)
+
+
 def check(browser, base, width, theme):
     ctx = browser.new_context(viewport={"width":width,"height":820},is_mobile=True,has_touch=True,
                               color_scheme=theme,reduced_motion="reduce",service_workers="block")
@@ -103,6 +109,11 @@ def check(browser, base, width, theme):
     expect(page.locator(".sa-statement .bal")).to_contain_text("248,66")
     expect(page.get_by_role("heading",name="С чего начнём?")).to_be_visible()
     expect(page.get_by_role("button",name="Разделить покупку")).to_have_count(0)
+    expect(page.get_by_text("Запись увидите вы и партнёр.",exact=False)).to_be_visible()
+    hero = page.locator(".sa-statement")
+    scope_selector = page.get_by_role("group",name="Область учёта")
+    assert hero.bounding_box()["y"] < scope_selector.bounding_box()["y"]
+    expect(hero.get_by_text("1 248,66 ₽",exact=True)).to_have_count(1)
     home_colours = page.locator(".sa-statement").evaluate("""el => {
       const css = getComputedStyle(el);
       const rub = getComputedStyle(el.querySelector('.bal'));
@@ -111,7 +122,7 @@ def check(browser, base, width, theme):
     assert "Georgia" in home_colours[1]
     assert home_colours[0] == ("rgb(87, 44, 56)" if theme == "dark" else "rgb(101, 38, 56)")
     if os.environ.get("WE_SHELL_SNAPSHOTS"):
-        page.screenshot(path=str(Path(os.environ["WE_SHELL_SNAPSHOTS"])/f"secure-home-{width}-{theme}.png"),full_page=False)
+        snap(page,Path(os.environ["WE_SHELL_SNAPSHOTS"]),f"secure-home-{width}-{theme}.png")
 
     page.get_by_role("button",name="Скрыть остатки").press("Enter")
     expect(page.locator(".sa-statement")).not_to_contain_text("248,66")
@@ -133,8 +144,10 @@ def check(browser, base, width, theme):
     expect(page.get_by_role("button",name="Календарь платежей",exact=True)).to_be_disabled()
     expect(page.get_by_role("button",name="Регулярные платежи",exact=True)).to_be_disabled()
     expect(page.get_by_role("button",name="Цели",exact=True)).to_be_disabled()
+    expect(page.get_by_role("button",name="Календарь платежей",exact=True)).to_have_accessible_description(
+        "Предстоящие списания и подписки · Пока недоступно")
     if os.environ.get("WE_SHELL_SNAPSHOTS"):
-        page.screenshot(path=str(Path(os.environ["WE_SHELL_SNAPSHOTS"])/f"secure-plans-{width}-{theme}.png"),full_page=False)
+        snap(page,Path(os.environ["WE_SHELL_SNAPSHOTS"]),f"secure-plans-{width}-{theme}.png")
     page.get_by_role("button",name="Бюджеты",exact=True).click()
     expect(page.get_by_role("heading",name="Бюджеты",exact=True)).to_be_focused()
     expect(nav.get_by_role("button",name="Планы",exact=True)).to_have_attribute("aria-current","page")
@@ -182,10 +195,10 @@ def legacy_reference(browser, base, width, theme, folder):
         store.mutate(s=>{s.viewer='max';s.settings.onboarded=true;s.txs=[];});
     }""")
     page.locator("[data-eye]").wait_for()
-    page.screenshot(path=str(folder/f"legacy-home-{width}-{theme}.png"),full_page=False)
+    snap(page,folder,f"legacy-home-{width}-{theme}.png")
     page.locator("[data-tab=plans]").click()
     page.get_by_role("heading",name="На месяц",exact=True).wait_for()
-    page.screenshot(path=str(folder/f"legacy-plans-{width}-{theme}.png"),full_page=False)
+    snap(page,folder,f"legacy-plans-{width}-{theme}.png")
     ctx.close()
 
 

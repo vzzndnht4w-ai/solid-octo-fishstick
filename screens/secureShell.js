@@ -63,7 +63,7 @@ export function securePlanGroups(installed, featureEnabled, clientOnly = new Set
         const feature = action === 'recurring' ? 'schedules' : action === 'pair-plans' ? 'purchase_plans' : action;
         const ready = installed.has(action), descriptionId = `sa-plan-desc-${action}`;
         const details = `<span class="tile" aria-hidden="true">${ic(icon)}</span><span class="mid"><b>${label}</b>
-          <span class="sub" id="${descriptionId}">${description}<small${ready ? ' data-when-disabled' : ''}> · Пока недоступно</small></span></span>`;
+          <span class="sub" id="${descriptionId}"><span class="sa-plan-copy">${description}</span><small${ready ? ' data-when-disabled' : ''}><span class="sa-visually-hidden"> · </span>Пока недоступно</small></span></span>`;
         if (!ready) return `<li><div class="tx sa-plan-unavailable">${details}<span class="muted" aria-hidden="true">${ic('lock')}</span></div></li>`;
         return `<li><button type="button" class="tx" data-act="${action}" ${clientOnly.has(action) ? '' : `data-feature="${feature}"`} aria-label="${label}"
           aria-describedby="${descriptionId}" ${featureEnabled(feature) ? '' : 'disabled'}>${details}
@@ -94,6 +94,6 @@ export function secureStatement(summary, scope, hidden, format, fallback) {
       aria-label="${hidden ? 'Показать остатки' : 'Скрыть остатки'}">${ic(hidden ? 'eyeoff' : 'eye')}</button></div>
     ${hidden ? '<p class="sa-visually-hidden">Остатки скрыты</p>' : ''}
     <div class="bal${amount.length > 12 ? ' compact' : ''}"${hidden ? ' aria-hidden="true"' : ''}>${amount}</div>
-    ${hidden ? '' : `<div class="sa-statement-breakdown">${summary.parts.map(([name,value]) => `<div><span>${name}</span><b>${format(value.toString())}</b></div>`).join('')}</div>`}
+    ${hidden || summary.parts.length < 2 ? '' : `<div class="sa-statement-breakdown">${summary.parts.map(([name,value]) => `<div><span>${name}</span><b>${format(value.toString())}</b></div>`).join('')}</div>`}
     <p>Остатки на активных счетах</p></section>`;
 }

@@ -1,4 +1,6 @@
 // Месячные лимиты раздельного журнала. Данные и итог расхода приходят только с сервера.
+import { ic } from '../icons.js';
+import '../lib/profile-icons.js';
 import { signedKopecks } from './secureWalletBalances.js';
 import { walletBalance } from './secureWallets.js';
 
@@ -46,28 +48,32 @@ export function createBudgetScreen({root,rpc,render,today,userId,canShare,backLa
   const row = c => {
     const status = budgetStatus(c.limit_amount,c.spent_amount);
     const action = c.limit_amount === null ? 'Задать лимит' : 'Изменить лимит';
-    return `<article><b>${esc(c.name)}</b>${c.archived_at ? '<small>Категория в архиве</small>' : ''}
-      <p>Потрачено: ${walletBalance(c.spent_amount)}${c.limit_amount === null ? '' : ' · Лимит: ' + walletBalance(c.limit_amount)}</p>
-      <p ${status.over ? 'class="sa-budget-over"' : ''}>${status.text}</p>
-      ${editable(c) ? `<button data-act="budget-edit" data-id="${esc(c.category_id)}" aria-label="${action}: ${esc(c.name)}">${action}</button>`
-        : c.scope === 'shared' && !c.archived_at ? '<small>Лимит меняет автор категории.</small>' : ''}</article>`;
+    return `<article class="sa-budget-record"><div class="sa-budget-values"><div><b>${esc(c.name)}</b>
+      ${c.archived_at ? '<small>Категория в архиве</small>' : ''}</div>
+      <p><span class="sr-only">Потрачено:</span> <b>${walletBalance(c.spent_amount)}</b>${c.limit_amount === null ? ''
+        : ' <span aria-hidden="true">/</span> <span class="sr-only">Лимит:</span> ' + walletBalance(c.limit_amount)}</p></div>
+      <div class="sa-budget-result"><p ${status.over ? 'class="sa-budget-over"' : ''}>${status.text}</p>
+      ${editable(c) ? `<button class="linkbtn sa-ledger-link" data-act="budget-edit" data-id="${esc(c.category_id)}" aria-label="${action}: ${esc(c.name)}">${action}${ic('right')}</button>`
+        : c.scope === 'shared' && !c.archived_at ? '<small>Лимит меняет автор категории.</small>' : ''}</div></article>`;
   };
 
   function dashboard(notice = '') {
     const list = rows?.filter(c => c.scope === scope);
-    render(`<section aria-labelledby="sa-budgets-title"><div class="sa-row">
-      <h2 id="sa-budgets-title" tabindex="-1">Бюджеты</h2><button data-act="budget-refresh">Обновить</button></div>
-      <button data-act="budget-back">${esc(backLabel())}</button>
-      <div class="sa-tabs" role="group" aria-label="Область бюджетов">
+    render(`<section class="sa-budget-overview" aria-labelledby="sa-budgets-title"><div class="sa-ledger-heading">
+      <button class="back sa-ledger-icon" data-act="budget-back" aria-label="${esc(backLabel())}" title="${esc(backLabel())}">${ic('left')}</button>
+      <h2 id="sa-budgets-title" tabindex="-1">Бюджеты</h2>
+      <button class="sa-ledger-icon" data-act="budget-refresh" aria-label="Обновить" title="Обновить">${ic('refresh')}</button></div>
+      <div class="seg sa-tabs sa-budget-scopes" role="group" aria-label="Область бюджетов">
         <button data-act="budget-personal" aria-pressed="${scope === 'personal'}">Личные</button>
         <button data-act="budget-shared" aria-pressed="${scope === 'shared'}">Общие</button></div>
-      <div class="sa-budget-month" role="group" aria-label="Месяц бюджета">
-        <button data-act="budget-prev" aria-label="Предыдущий месяц" ${stepBudgetMonth(month,-1) ? '' : 'disabled'}>‹</button>
+      <div class="month sa-budget-month" role="group" aria-label="Месяц бюджета">
+        <button data-act="budget-prev" aria-label="Предыдущий месяц" ${stepBudgetMonth(month,-1) ? '' : 'disabled'}>${ic('left')}</button>
         <time id="sa-budget-month" datetime="${month}" tabindex="-1">${monthLabel(month)}</time>
-        <button data-act="budget-next" aria-label="Следующий месяц" ${stepBudgetMonth(month,1) ? '' : 'disabled'}>›</button></div>
-      <p>${scope === 'shared' ? 'Общие лимиты и расходы видите вы и партнёр.' : 'Личные лимиты и расходы видите только вы.'}
-        Учитываются расходы с категорией за выбранный месяц. Лимиты не меняют остатки.</p>
-      ${!list ? '' : list.length ? list.map(row).join('')
+        <button data-act="budget-next" aria-label="Следующий месяц" ${stepBudgetMonth(month,1) ? '' : 'disabled'}>${ic('right')}</button></div>
+      <p>${scope === 'shared' ? 'Общие лимиты и расходы видят оба участника.' : 'Личные лимиты и расходы видите только вы.'}
+        Учитываются расходы с категорией за месяц. Остатки не меняются.</p>
+      ${!list ? '' : list.length ? `<div class="sa-budget-list-label"><b>Категории</b><span>Потрачено / лимит</span></div>
+        <div class="list sa-budget-list" role="group" aria-label="Расходные категории">${list.map(row).join('')}</div>`
         : scope === 'shared' && !canShare() ? '<p>Сначала создайте пару во вкладке «Общие» журнала.</p>'
         : '<p>Нет расходных категорий для этого месяца. Добавьте категорию расходов в разделе «Категории».</p>'}
       </section>`,notice);

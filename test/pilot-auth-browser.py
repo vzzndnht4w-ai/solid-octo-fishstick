@@ -50,6 +50,8 @@ def check(browser, base, paths, width, dark, worker=False):
         route.abort()
 
     context.route(lambda url: not url.startswith(base),external)
+    # Exercise the actual email registration and login UI on browser engines without the static timeout helper.
+    context.add_init_script("Object.defineProperty(AbortSignal, 'timeout', { value: undefined, configurable: true })")
     page = context.new_page()
     errors = []
     page.on("pageerror",lambda error: errors.append(str(error)))
