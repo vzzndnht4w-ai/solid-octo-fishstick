@@ -207,18 +207,25 @@ def check(browser, base):
     wallets_ready = False
     discovery = "missing"
     cc, old = signed_in("author", 375, "light")
+    old.locator(".sa-account-menu summary").click()
     expect(old.get_by_text("Пока недоступны: Счета", exact=False)).to_be_visible()
+    old.locator(".sa-account-menu summary").click()
+    button(old, "Операции").click()
     for title in ("Счета", "Категории", "Бюджеты"):
         expect(button(old, title)).to_be_disabled()
     expect(button(old, "Общие")).to_be_enabled()
     calls_before_old = len(calls)
+    old.locator(".sa-account-menu summary").click()
     button(old, "Корзина").click()
     expect(old.get_by_text("Корзина пуста.")).to_be_visible()
     button(old, "Личные").click()
     entry_form(old, "Запись без обновления", "10")
     discovery = "offline"
+    if not old.locator(".sa-account-menu").evaluate("el => el.open"):
+        old.locator(".sa-account-menu summary").click()
     button(old, "Проверить дополнительные разделы").click()
     expect(old.get_by_text("Не удалось проверить дополнительные разделы.", exact=False)).to_be_visible()
+    old.locator(".sa-account-menu summary").click()
     expect(old.get_by_label("Название", exact=True)).to_have_value("Запись без обновления")
     expect(old.get_by_label("Сумма, ₽")).to_have_value("10")
     expect(old.locator("select[name=wallet_id]")).to_have_count(0)
@@ -234,7 +241,10 @@ def check(browser, base):
     assert {name for _, name, _ in calls[calls_before_old:]} == {
         "we_client_features", "we_entry_trash", "we_pair_state", "we_entry_list", "we_entry_save"}
     discovery, wallets_ready, linked_ready = "ready", True, True
+    if not old.locator(".sa-account-menu").evaluate("el => el.open"):
+        old.locator(".sa-account-menu summary").click()
     button(old, "Проверить дополнительные разделы").click()
+    old.locator(".sa-account-menu summary").click()
     open_wallets(old)
     expect(old.get_by_text("Личная карта", exact=True)).to_be_visible()
     expect(button(old, "Переводы между счетами")).to_have_count(0)

@@ -92,7 +92,7 @@ def check(browser, base):
         page.get_by_label("Электронная почта").fill(actor + "@example.test")
         page.get_by_label("Пароль").fill("synthetic-password")
         button(page,"Войти по почте").click()
-        expect(button(page,"Выйти")).to_be_visible()
+        expect(page.locator(".sa-account-menu summary")).to_be_visible()
 
     def screen(actor, width, theme):
         context = browser.new_context(viewport={"width":width,"height":800},is_mobile=True,
@@ -109,6 +109,8 @@ def check(browser, base):
         return context,page
 
     def open_search(page):
+        if not button(page,"Поиск и фильтры").is_visible():
+            button(page,"Операции").click()
         button(page,"Поиск и фильтры").click()
         expect(page.get_by_role("heading",name="Поиск операций")).to_be_focused()
 
@@ -172,6 +174,7 @@ def check(browser, base):
     expect(button(partner,"Поиск и фильтры")).to_be_focused()
     open_search(partner)
     assert partner.evaluate("document.documentElement.scrollWidth") == 390
+    author.locator(".sa-account-menu summary").click()
     button(author,"Выйти").click()
     signin(author,"partner")
     open_search(author)

@@ -38,3 +38,60 @@
 .secure .sa-history-dates,.secure .sa-history-results { display:grid; gap:12px; }
 .secure .sa-history-dates { grid-template-columns:repeat(auto-fit,minmax(min(100%, 150px),1fr)); }
 .secure .sa-history-dates input { box-sizing:border-box; }
+
+/* Account mode uses the original Cherry/Linen frame without mounting the local journal. */
+#view .sa-shell { display:grid; grid-template-columns:minmax(0,1fr); gap:16px; }
+.sa-shell .sa-shell-top { min-height:48px; }
+.sa-shell .sa-head-actions { align-items:center; }
+.sa-shell .sa-avatars { display:flex; gap:4px; }
+.sa-shell .sa-avatars .av { width:32px; height:32px; }
+.sa-shell .sa-account-menu { position:relative; display:block; }
+.sa-shell .sa-account-menu summary { list-style:none; display:grid; place-items:center; width:44px; height:44px; padding:0;
+  border:1px solid var(--line); border-radius:50%; font-size:20px; }
+.sa-shell .sa-account-menu summary::-webkit-details-marker { display:none; }
+.sa-shell .sa-account-card { position:absolute; z-index:21; inset:50px 0 auto auto; width:min(240px,calc(100vw - 42px));
+  display:grid; gap:8px; padding:12px; background:var(--surface); border:1px solid var(--line); border-radius:16px; box-shadow:var(--shadow); }
+.sa-shell .sa-account-card > [hidden] { display:none; }
+.sa-shell .sa-areas button { flex:1 1 0; }
+#tabs[data-secure-dock][hidden] { display:none; }
+#tabs[data-secure-dock] button:disabled { opacity:.55; cursor:default; }
+#tabs[data-secure-dock] button:focus-visible { outline:3px solid var(--accent); outline-offset:2px; }
+.sa-shell .sa-statement { display:block; padding:clamp(16px,5vw,25px); border:0; border-radius:20px; background:var(--statement); color:var(--statement-ink); box-shadow:none; }
+.sa-shell .sa-statement h2,.sa-shell .sa-statement p { color:inherit; }
+.sa-shell .sa-statement .eye { flex:none; width:44px; min-height:44px; padding:0; display:grid; place-items:center; border:0; background:transparent; color:inherit; font-size:20px; }
+.sa-shell .sa-statement .eye:focus-visible { outline-color:var(--statement-ink); }
+.sa-shell .sa-statement .bal { font:400 clamp(36px,11vw,61px)/1.12 Georgia,serif; letter-spacing:-.045em; overflow-wrap:anywhere; margin:4px 0 12px; }
+.sa-shell .sa-statement .bal.compact { font-size:clamp(26px,8.5vw,42px); }
+.sa-statement-breakdown { display:flex; flex-wrap:wrap; gap:10px 20px; border-top:1px solid color-mix(in srgb,var(--statement-ink) 35%,transparent); padding:12px 0; }
+.sa-statement-breakdown span,.sa-statement-breakdown b { display:block; }
+.sa-statement-breakdown span { font-size:14px; }
+.sa-shell .sa-statement-empty { background:transparent; border-radius:16px; padding:14px 16px; }
+.sa-shell .sa-first-money { background:transparent; border:0; padding:4px 0; }
+.sa-shell .sa-first-money .primary { margin:0; }
+.sa-shell .sa-unavailable-text { text-align:center; }
+.sa-shell .sa-net,.sa-shell .sa-feed { border-radius:16px; }
+.sa-shell .sa-plan-hub .hub-group { background:transparent; border:0; padding:0; gap:0; }
+.sa-shell .sa-plan-hub ul { padding:0; margin:0; list-style:none; }
+.sa-shell .sa-plan-hub li+li { border-top:1px solid var(--line); }
+.sa-shell .sa-plan-hub .tx { border:0; background:transparent; border-radius:0; font-size:inherit; color:var(--ink); }
+.sa-shell .sa-plan-hub .tx:disabled { opacity:1; }
+.sa-shell .sa-plan-hub .tx .sub { line-height:1.35; }
+.sa-shell .sa-plan-hub small { font-size:11px; max-inline-size:79px; text-align:end; }
+.sa-shell .sa-plan-hub [data-when-disabled],.sa-shell .sa-plan-hub button:disabled .sa-plan-next { display:none; }
+.sa-shell .sa-plan-hub button:disabled [data-when-disabled] { display:block; }
+.sa-shell .sa-screen-bell { display:grid; place-items:center; flex:none; width:44px; height:44px; padding:0; border-radius:50%; font-size:19px; }
+.sa-shell .sa-statement .hl button.eye { border:0; }
+.sa-shell .sa-recent { padding:0; border:0; border-radius:0; background:transparent; }
+.sa-shell .sa-recent .tx { padding:10px 0; border:0; border-radius:0; background:transparent; }
+.sa-shell .sa-recent .tile { --h:var(--accent); }
+.sa-shell .sa-recent .whead .linkbtn { border:0; color:var(--accent); background:transparent; }
+.sa-shell .sa-avatars.pair-switch { background:transparent; min-height:0; min-width:0; padding:0; border:0; box-shadow:none; }
+.sa-shell .sa-avatars .av+.av { margin-inline-start:-6px; }
+#view .sa-shell .sa-statement h2 { font-size:var(--t-sm); font-weight:550; letter-spacing:0; }
+#view .sa-shell .sa-first-money h2 { font-size:var(--t-lg); font-weight:700; color:var(--ink); }
+.sa-shell .sa-first-money .primary { min-height:56px; padding:16px; font-size:var(--t-lg); font-weight:700; }
+.secure.sa-shell .sa-plan-hub .hub-group button.tx { border:0; }
+.sa-shell .sa-plan-hub .tx .sub { display:block; }
+.sa-shell .sa-plan-hub .tx small { display:inline; max-inline-size:none; text-align:start; line-height:inherit; }
+.sa-shell .sa-plan-hub .tx [data-when-disabled] { display:none; }
+.sa-shell .sa-plan-hub button.tx:disabled [data-when-disabled] { display:inline; }

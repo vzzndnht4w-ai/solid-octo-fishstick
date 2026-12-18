@@ -118,7 +118,7 @@ def check(browser, base):
         page.get_by_label("Электронная почта").fill(actor+"@example.test")
         page.get_by_label("Пароль").fill("synthetic-password")
         button(page,"Войти по почте").click()
-        expect(button(page,"Выйти")).to_be_visible()
+        expect(page.locator(".sa-account-menu summary")).to_be_visible()
         return context,page
 
     def button(page, name):
@@ -160,6 +160,7 @@ def check(browser, base):
     button(author,"Личные").click()
     expect(author.get_by_text("Ранее получено",exact=True)).to_be_visible()
     expect(author.get_by_text("Резерв <личный>",exact=True)).to_have_count(0)
+    button(author,"Операции").click()
     expect(author.locator("section strong")).to_contain_text("33")
     button(author,"Счета").click()
     expect(author.locator("article").filter(has_text="Личные наличные")).to_contain_text("−17")
