@@ -1,4 +1,4 @@
-const CACHE = 'we-money-v20';
+const CACHE = 'we-money-v21';
 // Все локальные ресурсы нужны уже при первом запуске без сети. Список проверяет test/cache.test.mjs.
 const ASSETS = [
   './', 'index.html', 'manifest.webmanifest',
@@ -75,6 +75,13 @@ self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url), own = url.origin === self.location.origin;
+  // Не сохраняем Android callback в PWA-кэше и не отправляем query при действующем SW.
+  if (own && url.pathname === new URL('pilot-auth-confirmed.html', self.registration.scope).pathname) {
+    if (url.search) e.respondWith(new Response(null, {status:302, headers: {
+      Location:url.origin + url.pathname + '#', 'Referrer-Policy':'no-referrer', 'Cache-Control':'no-store',
+    }}));
+    return;
+  }
   if (!own && !FONT_HOSTS.includes(url.hostname)) return;   // чужие запросы (Supabase) не трогаем
   e.respondWith((async () => {
     // страница с параметрами (?go=…, ?add=…) — та же оболочка

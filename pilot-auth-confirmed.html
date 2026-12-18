@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-cKCgg28oRyVMv32AEw0u0c+VHoKCNlKGDYM1UhP9ih4='; style-src 'sha256-gNf9fHpaXLmI53YQaMtWixrcN+sP5XeHB0B3KViRYwA='; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <script>
+    (() => {
+      const clean = location.origin + location.pathname;
+      if (location.href !== clean) {
+        try {
+          history.replaceState(null, '', clean);
+        } catch {
+          location.replace(clean);
+          return;
+        }
+      }
+      document.addEventListener('DOMContentLoaded', () => {
+        document.getElementById('open-app').hidden = false;
+      }, {once: true});
+    })();
+  </script>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="color-scheme" content="light dark">
+  <link rel="icon" href="data:,">
+  <title>Вернуться в «Мы»</title>
+  <style>
+    /* Standalone copy of the Cherry/Linen color tokens; this page loads no assets. */
+    :root {
+      color-scheme: light dark;
+      --bg:#faf5eb; --surface:#fffcf6; --ink:#332421; --muted:#6d5652; --line:#e1d5c7;
+      --accent:#81283b; --on-accent:#fff;
+    }
+    @media (prefers-color-scheme:dark) {
+      :root {
+        --bg:#1e1818; --surface:#2a2221; --ink:#faf1e6; --muted:#cbb6af; --line:#493a37;
+        --accent:#f0a3b2; --on-accent:#31131c;
+      }
+    }
+    * { box-sizing:border-box; }
+    body {
+      min-height:100vh; min-height:100svh; margin:0; padding:16px;
+      display:grid; place-items:center; background:var(--bg); color:var(--ink);
+      font:1rem/1.5 system-ui,sans-serif;
+    }
+    main {
+      width:min(100%,26rem); display:grid; gap:1rem; padding:clamp(1.25rem,6vw,2rem);
+      background:var(--surface); border:1px solid var(--line); border-radius:1.5rem;
+    }
+    h1,p { margin:0; }
+    h1 { font-size:clamp(1.5rem,5vw,2rem); line-height:1.15; }
+    .label { font-size:.875rem; font-weight:650; color:var(--accent); }
+    .hint { color:var(--muted); font-size:.9375rem; }
+    a:not([hidden]) {
+      display:grid; place-content:center; min-height:48px; padding:10px 14px;
+      border-radius:.875rem; background:var(--accent); color:var(--on-accent);
+      text-align:center; font-weight:650; text-decoration:none;
+    }
+    :focus-visible { outline:3px solid var(--accent); outline-offset:3px; }
+  </style>
+</head>
+<body>
+  <main>
+    <p class="label">Мы · Тестовая версия для Android</p>
+    <h1>Вернитесь в «Мы»</h1>
+    <p>Откройте приложение и войдите по почте и паролю. Эта страница не проверяет, подтверждён ли адрес.</p>
+    <a id="open-app" hidden href="com.wemoney.preview.pilot.auth://auth/email-confirmed" rel="noreferrer" referrerpolicy="no-referrer">Открыть приложение</a>
+    <p class="hint">Если кнопка не сработала, откройте «Мы» с домашнего экрана. Если приложение снова попросит подтвердить почту, проверьте ссылку в письме.</p>
+  </main>
+</body>
+</html>

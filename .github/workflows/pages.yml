@@ -29,6 +29,7 @@ jobs:
       - run: python -m playwright install --with-deps chromium
       - run: python test/mobile-smoke.py
       - run: python test/phone-registration-browser.py
+      - run: python test/pilot-auth-browser.py
       - run: python test/secure-wallets-browser.py
       - run: python test/secure-transfers-browser.py
       - run: python test/secure-wallet-balances-browser.py
@@ -51,7 +52,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/configure-pages@v5
-      - run: mkdir _site && cp index.html style.css *.js manifest.webmanifest _site/ && cp -r icons screens widgets lib css _site/
+      - run: mkdir _site && cp index.html pilot-auth-confirmed.html style.css *.js manifest.webmanifest _site/ && cp -r icons screens widgets lib css _site/
       - uses: actions/upload-pages-artifact@v3
         with: { path: _site }
       - id: d
