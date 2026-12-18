@@ -60,6 +60,7 @@ jobs:
     needs: [test, browser, database-concurrency]
     permissions:
       contents: read
+      actions: read
       pages: write
       id-token: write
     runs-on: ubuntu-latest
@@ -69,6 +70,24 @@ jobs:
       - uses: actions/configure-pages@v5
       - run: mkdir _site && cp index.html pilot-auth-confirmed.html style.css *.js manifest.webmanifest _site/ && cp -r icons screens widgets lib css _site/
       - uses: actions/upload-pages-artifact@v3
-        with: { path: _site }
+        with:
+          path: _site
+          name: github-pages-${{ github.run_attempt }}
+      - name: Wait for the Pages artifact to be indexed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_NAME: github-pages-${{ github.run_attempt }}
+        run: |
+          for retry in {1..12}; do
+            if count=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" \
+              -f name="$ARTIFACT_NAME" --jq '[.artifacts[] | select(.expired == false)] | length') && [[ "$count" == 1 ]]; then
+              exit 0
+            fi
+            sleep 5
+          done
+          echo 'Pages artifact was not indexed within 60 seconds.' >&2
+          exit 1
       - id: d
         uses: actions/deploy-pages@v4
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
