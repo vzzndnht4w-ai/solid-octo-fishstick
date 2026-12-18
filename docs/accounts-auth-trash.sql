@@ -1,6 +1,13 @@
 -- «Мы» · серверная корзина отдельных аккаунтов. Выполните после accounts-auth.sql.
 -- Скрипт не удаляет и не переносит строки. Срок восстановления: 30 × 24 часа.
 begin;
+do $$
+begin
+  if pg_catalog.to_regclass('we_private.wallets') is not null then
+    raise exception 'Счета уже установлены. Не запускайте исходную настройку корзины повторно';
+  end if;
+end $$;
+
 alter table we_private.entries add column if not exists deleted_at timestamptz;
 create index if not exists we_owner_trash
   on we_private.entries (owner, deleted_at desc, id) where deleted_at is not null;

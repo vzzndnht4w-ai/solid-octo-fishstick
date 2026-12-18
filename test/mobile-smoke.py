@@ -1,6 +1,7 @@
 """Запуск из корня проекта через python test/mobile-smoke.py (Playwright и Chromium)."""
 import functools
 import http.server
+import os
 import shutil
 import threading
 from pathlib import Path
@@ -136,7 +137,7 @@ with http.server.ThreadingHTTPServer(('127.0.0.1', 0), handler) as server:
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
         with sync_playwright() as pw:
-            browser = pw.chromium.launch(executable_path=shutil.which('chromium'))
+            browser = pw.chromium.launch(executable_path=None if os.environ.get('WE_USE_PLAYWRIGHT_CHROMIUM') else shutil.which('chromium'))
             for size in [(320, 660, 'dark'), (390, 844, 'light')]:
                 check(browser, f'http://127.0.0.1:{server.server_port}/', *size)
             browser.close()
