@@ -9,6 +9,7 @@ import { featureLabels, normalizeFeatures, rpcFeature } from './secureFeatures.j
 import { ic } from '../icons.js';
 import { createGoalScreen } from './secureGoals.js';
 import { createScheduleScreen } from './secureSchedules.js';
+import { createPurchasePlanScreen } from './securePurchasePlans.js';
 import { secureDock, secureHeader, securePlanGroups, secureStatement, summarizeWallets } from './secureShell.js';
 
 const esc = v => String(v ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"','&quot;');
@@ -36,7 +37,7 @@ export async function renderSecure(root, api) {
   let user, pair, entries = [], trashed = null, scope = 'personal', busy = false;
   let page = 'home', balanceHidden = false, verifiedBalance = null, balanceRead = 0;
   const nav = root.ownerDocument?.getElementById('tabs');
-  const PLAN_SCREENS = new Set(['budgets','forecast','goals','schedules','recurring']);
+  const PLAN_SCREENS = new Set(['budgets','forecast','goals','schedules','recurring','pair-plans']);
   let scheduleRoute = 'schedules';
   const CLIENT_PLANS = new Set(['forecast']);
   let authMode = 'login', authMethod = 'email', pendingPhone = '', smsAllowedAt = 0, resendTimer;
@@ -114,6 +115,7 @@ export async function renderSecure(root, api) {
     render:(content,notice) => paint(areas() + content,notice),});
   const goalScreen = createGoalScreen({root,rpc,render:paint,userId:() => user?.id,canShare:() => Boolean(pair)});
   const scheduleScreen = createScheduleScreen({root,rpc,render:paint,today,userId:() => user?.id,canShare:() => Boolean(pair)});
+  const purchasePlanScreen = createPurchasePlanScreen({root,rpc,render:paint});
   function returnToPlan(action) {
     page = 'plans';
     plans();
@@ -387,9 +389,10 @@ export async function renderSecure(root, api) {
         forecastScreen.reset();
         goalScreen.reset();
         scheduleScreen.reset();
+        purchasePlanScreen.reset();
         authMode = 'login';
         const saved = e.balanceRecorded ? 'Корректировка записана. ' : e.transferRecorded ? 'Перевод записан. '
-          : e.budgetRecorded ? 'Месячный лимит сохранён. ' : e.goalRecorded || '';
+          : e.budgetRecorded ? 'Месячный лимит сохранён. ' : e.goalRecorded || (e.purchasePlanRecorded ? e.purchasePlanRecorded + ' ' : '');
         return signedOut(saved + 'Сессия истекла. Войдите снова.');
       }
       root.querySelector('[role=status]').textContent = '';
@@ -439,6 +442,7 @@ export async function renderSecure(root, api) {
         forecastScreen.reset();
         goalScreen.reset();
         scheduleScreen.reset();
+        purchasePlanScreen.reset();
         authMode = 'login';
         signedOut('Вы вышли из аккаунта.');
         await logout;
@@ -497,6 +501,18 @@ export async function renderSecure(root, api) {
         if (!canFeature('schedules')) return scheduleScreen.unavailable();
       }
       if (act.startsWith('schedule-') && canFeature('schedules')) return scheduleScreen.action(act,b.dataset.id);
+      if (act === 'pair-plans') {
+        if (!canFeature('purchase_plans')) return;
+        page = 'plans';
+        return purchasePlanScreen.open();
+      }
+      if (act === 'purchase-plan-back') return returnToPlan('pair-plans');
+      if (act === 'purchase-plan-cancel') return purchasePlanScreen.action(act,b.dataset.id);
+      if (act === 'purchase-plan-refresh' && !canFeature('purchase_plans')) await checkFeatures();
+      if (act.startsWith('purchase-plan-')) {
+        if (!canFeature('purchase_plans')) throw Error('Планы покупок пока недоступны. Проверьте подключение дополнительных разделов.');
+        return purchasePlanScreen.action(act,b.dataset.id);
+      }
       if (act === 'history') { page = 'operations'; return searchHistory(); }
       if (act === 'history-back') { dashboard(); root.querySelector('[data-act=history]')?.focus(); return; }
       if (act === 'trash' || act === 'trash-refresh') return loadTrash();
@@ -595,6 +611,9 @@ ${shared}Операцию можно восстановить в течение 
         case 'schedule-save':
           if (!canFeature('schedules')) throw Error('Календарь пока недоступен. Проверьте подключение дополнительных разделов.');
           return scheduleScreen.save(f,values);
+        case 'purchase-plan-save':
+          if (!canFeature('purchase_plans')) throw Error('Планы покупок пока недоступны. Проверьте подключение дополнительных разделов.');
+          return purchasePlanScreen.save(f,values);
         case 'category-save': return categoryScreen.save(f,values);
         case 'budget-save': return budgetScreen.save(f,values);
         case 'save': {

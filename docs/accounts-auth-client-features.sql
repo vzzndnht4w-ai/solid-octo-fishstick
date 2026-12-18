@@ -26,7 +26,9 @@ begin
     ('goals','public.we_goal_set_archived(uuid,boolean,uuid)'),
     ('schedules','public.we_schedule_list()'),
     ('schedules','public.we_schedule_save(uuid,text,text,text,text,date,text,boolean,uuid)'),
-    ('schedules','public.we_schedule_set_paused(uuid,boolean,uuid)')
+    ('schedules','public.we_schedule_set_paused(uuid,boolean,uuid)'),
+    ('purchase_plans','public.we_purchase_plan_list()'),
+    ('purchase_plans','public.we_purchase_plan_apply(uuid,uuid,integer,text,text,text)')
   ), ready as (
     select feature, bool_and(coalesce(pg_catalog.has_function_privilege(
       'authenticated',pg_catalog.to_regprocedure(signature)::oid,'EXECUTE'),false)) as enabled
@@ -40,7 +42,8 @@ begin
     'categories', (available->>'wallets')::boolean and (available->>'categories')::boolean,
     'budgets', (available->>'wallets')::boolean and (available->>'categories')::boolean and (available->>'budgets')::boolean,
     'goals', available->'goals',
-    'schedules', available->'schedules'
+    'schedules', available->'schedules',
+    'purchase_plans', available->'purchase_plans'
   );
 end $$;
 revoke all on function public.we_client_features() from public, anon, authenticated;

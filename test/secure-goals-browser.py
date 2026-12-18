@@ -43,7 +43,7 @@ def check(browser, base):
             name = endpoint.rsplit("/", 1)[1]
             if name == "we_client_features":
                 result = {"wallets":True,"categories":True,"budgets":True,"transfers":True,
-                          "adjustments":True,"goals":advertised,"schedules":True}
+                          "adjustments":True,"goals":advertised,"schedules":True,"purchase_plans":True}
             elif name == "we_pair_state":
                 result = {"id":"pair","members":2}
             elif name in ("we_entry_list", "we_wallet_list", "we_category_list"):

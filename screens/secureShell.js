@@ -44,7 +44,7 @@ const groups = [
   ]],
   ['Вместе', [
     ['goals','target','Цели','Целевые суммы и сроки'],
-    ['pair-plans','users','Планы для двоих','Покупки, лимиты и согласования'],
+    ['pair-plans','users','Планы для двоих','Предложения покупок и согласования'],
     ['financial-date','heart','Финансовое свидание','Еженедельное обсуждение финансов'],
     ['challenges','flame','Челленджи','Совместные привычки и накопления'],
   ]],
@@ -60,7 +60,7 @@ export function securePlanGroups(installed, featureEnabled, clientOnly = new Set
   return `<div class="hub sa-plan-hub">${groups.map(([group,items],i) =>
     `<section class="hub-group" aria-labelledby="sa-plan-${i}"><h2 id="sa-plan-${i}">${group}</h2><ul class="list">
       ${items.map(([action,icon,label,description]) => {
-        const feature = action === 'recurring' ? 'schedules' : action;
+        const feature = action === 'recurring' ? 'schedules' : action === 'pair-plans' ? 'purchase_plans' : action;
         const ready = installed.has(action), descriptionId = `sa-plan-desc-${action}`;
         const details = `<span class="tile" aria-hidden="true">${ic(icon)}</span><span class="mid"><b>${label}</b>
           <span class="sub" id="${descriptionId}">${description}<small${ready ? ' data-when-disabled' : ''}> · Пока недоступно</small></span></span>`;

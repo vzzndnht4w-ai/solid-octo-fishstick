@@ -18,6 +18,7 @@ jobs:
       - run: npm test
       - run: npm run test:db
       - run: node test/schedules.pglite.mjs
+      - run: node test/purchase-plans.pglite.mjs
   browser:
     runs-on: ubuntu-latest
     env:
@@ -40,6 +41,7 @@ jobs:
       - run: python test/secure-forecast-browser.py
       - run: python test/secure-goals-browser.py
       - run: python test/secure-schedules-browser.py
+      - run: python test/purchase-plans-browser.py
   database-concurrency:
     runs-on: ubuntu-24.04
     steps:

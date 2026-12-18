@@ -91,7 +91,7 @@ await login(6);
 await assert.rejects(rpc('client_features'),{code:'42883'});
 assert.deepEqual(await rpc('entry_list'),beforeUpgradePartner);
 await db.exec('reset role');await db.exec(featureUpgrade);await db.exec(featureUpgrade);
-const noOptionalFeatures = {wallets:false,transfers:false,adjustments:false,categories:false,budgets:false,goals:false,schedules:false};
+const noOptionalFeatures = {wallets:false,transfers:false,adjustments:false,categories:false,budgets:false,goals:false,schedules:false,purchase_plans:false};
 await login(1);assert.deepEqual(await rpc('client_features'),noOptionalFeatures);
 await login(6);assert.deepEqual(await rpc('client_features'),noOptionalFeatures);
 assert.deepEqual(await rpc('entry_list'),beforeUpgradePartner);
@@ -802,7 +802,7 @@ assert.equal((await rpc('entry_list')).find(e=>e.id===groupItem.id).category_id,
 await exact(groupCategoryWallet.id,-21);
 
 // The exact same availability RPC reports subsequently installed features, not row contents.
-const optionalFeatures = {wallets:true,transfers:true,adjustments:true,categories:true,budgets:true,goals:false,schedules:false};
+const optionalFeatures = {wallets:true,transfers:true,adjustments:true,categories:true,budgets:true,goals:false,schedules:false,purchase_plans:false};
 assert.deepEqual(await rpc('client_features'),optionalFeatures);
 await login(6);assert.deepEqual(await rpc('client_features'),optionalFeatures);
 for (const i of [5,7,8,9]) {
