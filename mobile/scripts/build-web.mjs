@@ -31,7 +31,9 @@ export async function build({ env = process.env, output = join(mobile, 'www') } 
   await rm(output, { recursive: true, force: true });
   await mkdir(output, { recursive: true });
   const fromRoot = [
-    'style.css', 'css/secure-accounts.css', 'screens/secureAccounts.js', 'lib/auth.js', 'ledger.js',
+    // Deliberately only the authenticated screen graph, never the legacy router/storage or PWA worker.
+    'style.css', 'css/secure-accounts.css', 'screens/secureAccounts.js', 'screens/secureWallets.js',
+    'screens/secureWalletBalances.js', 'screens/secureCategories.js', 'lib/auth.js', 'ledger.js',
     'lib/vendor/onest/Onest.ttf', 'lib/vendor/onest/OFL.txt',
   ];
   for (const file of fromRoot) {
