@@ -55,7 +55,14 @@ def check(browser, url, theme):
 
     ctx.route(url + "**", route)
     ctx.route("https://**", lambda request: request.abort())
+    # A legacy ledger already on the device must stay private and unchanged.
+    legacy_raw = json.dumps({"viewer": "max", "settings": {"onboarded": True},
+                             "txs": [{"note": "SYNTHETIC_OLD_PRIVATE_LEDGER"}]})
+    page.add_init_script(f"if (!localStorage.getItem('we-money-v1')) "
+                         f"localStorage.setItem('we-money-v1', {json.dumps(legacy_raw)});")
     page.goto(url + "?go=secureAccounts")
+    assert page.get_by_text("SYNTHETIC_OLD_PRIVATE_LEDGER", exact=False).count() == 0
+    assert page.locator("[data-switch]").count() == 0
     page.get_by_label("URL проекта").fill(url)
     page.get_by_label("Публичный ключ").fill("sb_publishable_test")
     page.get_by_role("button", name="Сохранить настройки").click()
@@ -117,6 +124,9 @@ def check(browser, url, theme):
     assert [payload["create_user"] for path, payload in requests if path.endswith("/otp")] == [True, True, False]
     page.get_by_role("button", name="Изменить номер").click()
     expect(page.get_by_label("Номер телефона")).to_have_value("+" + phone)
+    assert page.evaluate("localStorage.getItem('we-money-v1')") == legacy_raw
+    assert page.evaluate("sessionStorage.getItem('we-secure-session-v1')") is None
+    assert "SYNTHETIC_OLD_PRIVATE_LEDGER" not in json.dumps(requests, ensure_ascii=False)
     assert not errors, errors
     ctx.close()
 
