@@ -1,0 +1,61 @@
+name: Android debug preview
+
+on:
+  pull_request:
+    branches: [main, dot/we-money-ios-preview]
+    paths:
+      - '.github/workflows/android-preview.yml'
+      - 'mobile/**'
+      - 'screens/secureAccounts.js'
+      - 'css/secure-accounts.css'
+      - 'lib/auth.js'
+      - 'lib/vendor/onest/**'
+      - 'ledger.js'
+      - 'style.css'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  preview:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Verify the runner has JDK 21 and required Android SDK packages
+        run: |
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          test -x "$JAVA_HOME_21_X64/bin/java"
+          "$JAVA_HOME_21_X64/bin/java" -version
+          test -f "$ANDROID_HOME/platforms/android-36/android.jar"
+          test -x "$ANDROID_HOME/build-tools/35.0.0/apksigner"
+      - run: npm ci --ignore-scripts
+      - run: npm test
+      - name: Generate the backend-free debug bundle
+        run: |
+          unset WE_IOS_SUPABASE_URL WE_IOS_SUPABASE_PUBLISHABLE_KEY WE_IOS_AUTH_CONFIRM_URL
+          npm run sync:android
+          grep -Fx 'export default null;' android/app/src/main/assets/public/public-config.js
+      - name: Assemble and verify debug APK
+        working-directory: mobile/android
+        run: |
+          printf '7d3a4ac4de1c32b59bc6a4eb8ecb8e612ccd0cf1ae1e99f66902da64df296172  gradle/wrapper/gradle-wrapper.jar\n' | sha256sum --check
+          ./gradlew --no-daemon :app:assembleDebug
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose app/build/outputs/apk/debug/app-debug.apk
+          sha256sum app/build/outputs/apk/debug/app-debug.apk
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: we-money-android-debug-preview
+          path: mobile/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 7
