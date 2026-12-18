@@ -36,7 +36,7 @@ export function openSheet(inner, { onClose, label = 'Параметры' } = {})
   $('.cancel-sheet', dialog).onclick = close;
   dialog.onkeydown = (e) => {
     if (e.key !== 'Tab') return;
-    const stops = [...dialog.querySelectorAll('button,input,textarea,select,a[href],[tabindex]')]
+    const stops = [...dialog.querySelectorAll('button,input,textarea,select,a[href],summary,[tabindex]')]
       .filter(el => !el.disabled && el.tabIndex >= 0 && el.getClientRects().length);
     const first = stops[0], last = stops.at(-1);
     if ((e.shiftKey && e.target === first) || (!e.shiftKey && e.target === last)) {
