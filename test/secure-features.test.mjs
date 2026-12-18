@@ -1,15 +1,20 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {renderSecure} from '../screens/secureAccounts.js';
-import {normalizeFeatures,rpcFeature} from '../screens/secureFeatures.js';
+import {featureLabels,normalizeFeatures,rpcFeature} from '../screens/secureFeatures.js';
 
 test('availability accepts only literal flags and respects dependencies', () => {
-  const absent = {wallets:false,transfers:false,adjustments:false,categories:false,budgets:false,goals:false};
+  const absent = {wallets:false,transfers:false,adjustments:false,categories:false,budgets:false,goals:false,schedules:false};
   for (const flags of [null, [], true, {}, 'yes', {wallets:'true',categories:true,budgets:true},
     Object.create({wallets:true,goals:true})]) assert.deepEqual(normalizeFeatures(flags),absent);
   assert.deepEqual(normalizeFeatures({wallets:true,transfers:true,adjustments:1,categories:false,budgets:true}),
     {...absent,wallets:true,transfers:true});
   assert.equal(normalizeFeatures({goals:true}).goals,true);
+  assert.equal(normalizeFeatures({schedules:true}).schedules,true);
+  assert.equal(normalizeFeatures({schedules:'true'}).schedules,false);
+  assert.equal(rpcFeature('schedule_list'),'schedules');
+  assert.equal(rpcFeature('goal_list'),'goals');
+  assert.equal(featureLabels.goals,'Цели');
   assert.equal(rpcFeature('entry_save'),undefined);
   assert.equal(rpcFeature('entry_trash'),undefined);
   assert.equal(rpcFeature('entry_save_with_category'),'categories');
@@ -19,7 +24,7 @@ test('pending availability never waits in base journal, base refresh or trash; l
   const calls = [];
   let reply, active = true;
   const availability = new Promise(resolve => {reply = resolve;});
-  const status = {}, retry = {}, nav = [{dataset:{feature:'wallets'}},{dataset:{feature:'categories'}}];
+  const status = {}, retry = {}, nav = [{dataset:{feature:'wallets'}},{dataset:{feature:'categories'}},{dataset:{feature:'goals'}},{dataset:{feature:'schedules'}}];
   const dock = {innerHTML:'',setAttribute(){},querySelectorAll:() => nav};
   const root = {
     innerHTML:'',ownerDocument:{getElementById:() => dock},setAttribute(){},removeAttribute(){}, querySelectorAll:() => [],
@@ -51,13 +56,18 @@ test('pending availability never waits in base journal, base refresh or trash; l
   await renderSecure(root,ui);
   assert.match(dock.innerHTML,/Добавить операцию/);
   assert.ok(nav.every(button => button.disabled));
+  await click('goals');
+  await click('schedules');
+  await click('recurring');
+  assert.ok(!calls.includes('we_goal_list'));
+  assert.ok(!calls.includes('we_schedule_list'));
   await click('refresh');
   assert.match(dock.innerHTML,/Добавить операцию/);
   await click('trash');
   assert.match(root.innerHTML,/Корзина пуста/);
   assert.equal(calls.filter(name => name === 'we_client_features').length,1);
   await click('logout');
-  reply({wallets:true,categories:true});
+  reply({wallets:true,categories:true,goals:true,schedules:true});
   await new Promise(resolve => setImmediate(resolve));
   assert.match(root.innerHTML,/Вы вышли из аккаунта/);
   assert.ok(nav.every(button => button.disabled));
