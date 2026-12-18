@@ -46,7 +46,7 @@ export function entryRequest(params, choice, current) {
     : ['entry_save', params];
 }
 
-export function createWalletScreen({root, rpc, render, today, userId, canShare}) {
+export function createWalletScreen({root, rpc, render, today, userId, canShare, canFeature}) {
   let wallets = null, transfers = null, pendingTransfer = null;
   const focus = selector => root.querySelector(selector)?.focus();
   async function refreshWallets() {
@@ -65,23 +65,24 @@ export function createWalletScreen({root, rpc, render, today, userId, canShare})
     const own = w.owner === userId(), kind = KINDS[w.kind] || 'Счёт';
     const meta = `${w.scope === 'shared' ? 'Общий' : 'Личный'} · ${kind}${own ? '' : ' · Партнёр'}`;
     const adjust = w.opening_available ? 'Задать начальный остаток' : 'Сверить остаток';
-    const balanceAction = isBalanceWallet(w,userId()) ? `<button data-act="wallet-balance-${w.opening_available ? 'opening' : 'reconcile'}" data-id="${esc(w.id)}" aria-label="${adjust}: ${esc(w.name)}">${adjust}</button>` : '';
+    const balanceAction = canFeature('adjustments') && isBalanceWallet(w,userId()) ? `<button data-feature="adjustments" data-act="wallet-balance-${w.opening_available ? 'opening' : 'reconcile'}" data-id="${esc(w.id)}" aria-label="${adjust}: ${esc(w.name)}">${adjust}</button>` : '';
     return `<article><div class="sa-row"><b>${esc(w.name)}</b><b>${walletBalance(w.balance)}</b></div>
-      <small>${meta}</small>${own ? `<div class="sa-row">${w.archived_at ? `<button data-act="wallet-unarchive" data-id="${esc(w.id)}" aria-label="Из архива: ${esc(w.name)}">Из архива</button>`
-        : `<button data-act="wallet-edit" data-id="${esc(w.id)}" aria-label="Изменить счёт: ${esc(w.name)}">Изменить</button>
-          ${balanceAction}<button data-act="wallet-archive" data-id="${esc(w.id)}" aria-label="В архив: ${esc(w.name)}">В архив</button>`}</div>` : ''}</article>`;
+      <small>${meta}</small>${own ? `<div class="sa-row">${w.archived_at ? `<button data-act="wallet-unarchive" data-feature="wallets" data-id="${esc(w.id)}" aria-label="Из архива: ${esc(w.name)}">Из архива</button>`
+        : `<button data-act="wallet-edit" data-feature="wallets" data-id="${esc(w.id)}" aria-label="Изменить счёт: ${esc(w.name)}">Изменить</button>
+          ${balanceAction}<button data-act="wallet-archive" data-feature="wallets" data-id="${esc(w.id)}" aria-label="В архив: ${esc(w.name)}">В архив</button>`}</div>` : ''}</article>`;
   }
   function dashboard(notice = '') {
     const active = wallets?.filter(w => !w.archived_at) ?? [];
     const archived = wallets?.filter(w => w.archived_at) ?? [];
-    const hasAdjustments = wallets?.some(w => w.scope === 'personal' && w.owner === userId() && typeof w.opening_available === 'boolean');
+    const hasAdjustments = canFeature('adjustments') && wallets?.some(w => w.scope === 'personal' && w.owner === userId() && typeof w.opening_available === 'boolean');
     const section = (title, items, empty) => `<section><h2>${title}</h2>${items.map(row).join('') || `<p>${empty}</p>`}</section>`;
     render(`<section aria-labelledby="sa-wallets-title"><div class="sa-row">
-      <h2 id="sa-wallets-title" tabindex="-1">Счета и кошельки</h2><button data-act="wallet-refresh">Обновить</button></div>
-      <p>Остаток учитывает операции по счёту, переводы и корректировки.</p>
-      ${wallets ? '<button data-main data-act="wallet-new">Добавить счёт</button><button data-act="wallet-transfers">Переводы между счетами</button>' : ''}
-      ${hasAdjustments ? '<button data-act="wallet-balance-history">Корректировки остатков</button>' : ''}
-      ${balance.hasPending() ? '<button data-act="wallet-balance-resume">Продолжить запись остатка</button>' : ''}</section>
+      <h2 id="sa-wallets-title" tabindex="-1">Счета и кошельки</h2><button data-act="wallet-refresh" data-feature="wallets">Обновить</button></div>
+      <p>Остаток отражает движение денег по этому счёту, а не итог журнала.</p>
+      ${wallets ? '<button data-main data-act="wallet-new" data-feature="wallets">Добавить счёт</button>' : ''}
+      ${wallets && canFeature('transfers') ? '<button data-act="wallet-transfers" data-feature="transfers">Переводы между счетами</button>' : ''}
+      ${hasAdjustments ? '<button data-act="wallet-balance-history" data-feature="adjustments">Корректировки остатков</button>' : ''}
+      ${canFeature('adjustments') && balance.hasPending() ? '<button data-act="wallet-balance-resume" data-feature="adjustments">Продолжить запись остатка</button>' : ''}</section>
       ${wallets ? section('Личные счета', active.filter(w => w.scope === 'personal'), 'Личных счетов пока нет.') +
         section('Общие счета', active.filter(w => w.scope === 'shared'), canShare() ? 'Общих счетов пока нет.' : 'Сначала создайте пару во вкладке «Общие».') +
         (archived.length ? section('Архив счетов', archived, '') : '') : ''}`, notice);
@@ -101,7 +102,7 @@ export function createWalletScreen({root, rpc, render, today, userId, canShare})
         : `<label>Доступ<select name="scope"><option value="personal">Личный · только вы</option><option value="shared" ${shared ? '' : 'disabled'}>Общий · оба участника пары</option></select></label>
           ${shared ? '' : '<p>Общий счёт можно создать после подключения пары.</p>'}`}
       <label>Тип счёта<select name="kind">${Object.entries(KINDS).map(([id,label]) => `<option value="${id}" ${id === (wallet?.kind ?? 'card') ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
-      <button data-main>Сохранить счёт</button><button type="button" data-act="wallet-cancel">Отмена</button></form></section>`);
+      <button data-main data-feature="wallets">Сохранить счёт</button><button type="button" data-act="wallet-cancel">Отмена</button></form></section>`);
     focus('[name=name]');
   }
   const ownWallet = id => wallets?.find(w => w.id === id && w.owner === userId());
@@ -116,11 +117,11 @@ export function createWalletScreen({root, rpc, render, today, userId, canShare})
       <small>${esc(t.date)} · ${t.scope === 'shared' ? 'Общий перевод' : 'Личный перевод'} · ${t.owner === userId() ? 'Вы' : 'Партнёр'}</small>
       <p>${esc(transferAccountName(t.from_wallet_id,t.scope))} → ${esc(transferAccountName(t.to_wallet_id,t.scope))}</p></article>`).join('');
     render(`<section aria-labelledby="sa-transfers-title"><div class="sa-row">
-      <h2 id="sa-transfers-title" tabindex="-1">Переводы между счетами</h2><button data-act="wallet-transfers">Обновить</button></div>
+      <h2 id="sa-transfers-title" tabindex="-1">Переводы между счетами</h2><button data-act="wallet-transfers" data-feature="transfers">Обновить</button></div>
       <p>Это записи в журнале, не банковские переводы. Доходы и расходы не меняются.</p>
-      ${pendingTransfer ? '<button data-main data-act="wallet-transfer-resume">Продолжить запись перевода</button>'
-        : transfers ? `${personal ? '<button data-main data-act="wallet-transfer-new" data-id="personal">Записать личный перевод</button>' : ''}
-          ${shared ? '<button data-main data-act="wallet-transfer-new" data-id="shared">Записать общий перевод</button>' : ''}
+      ${pendingTransfer ? '<button data-main data-act="wallet-transfer-resume" data-feature="transfers">Продолжить запись перевода</button>'
+        : transfers ? `${personal ? '<button data-main data-act="wallet-transfer-new" data-feature="transfers" data-id="personal">Записать личный перевод</button>' : ''}
+          ${shared ? '<button data-main data-act="wallet-transfer-new" data-feature="transfers" data-id="shared">Записать общий перевод</button>' : ''}
           ${!personal && !shared ? '<p>Для нового перевода нужны два активных счёта в одной области.</p>' : ''}` : ''}
       ${items ?? ''}${items === '' ? '<p>Переводов пока нет.</p>' : ''}</section>`, notice);
   }
@@ -153,7 +154,7 @@ export function createWalletScreen({root, rpc, render, today, userId, canShare})
         <p>${esc(transferAccountName(open.p_from_wallet_id,pendingTransfer.scope))} → ${esc(transferAccountName(open.p_to_wallet_id,pendingTransfer.scope))} · ${walletBalance(String(open.p_amount))}</p>
         <p>Повтор без дубликата доступен, пока эта страница открыта. После закрытия сначала проверьте историю переводов.</p>
         <form data-form="wallet-transfer-save" data-retry="true">
-        <button data-main data-transfer-retry>Повторить запись</button><button type="button" data-act="wallet-transfers">К истории переводов</button></form></section>`);
+        <button data-main data-feature="transfers" data-transfer-retry>Повторить запись</button><button type="button" data-act="wallet-transfers" data-feature="transfers">К истории переводов</button></form></section>`);
       focus('[data-transfer-retry]');
       return;
     }
@@ -168,7 +169,7 @@ export function createWalletScreen({root, rpc, render, today, userId, canShare})
       <label>Сумма, ₽<input name="amount" inputmode="decimal" required value="${old.p_amount != null ? String(old.p_amount / 100).replace('.', ',') : ''}"></label>
       <label>Дата<input name="date" type="date" required value="${esc(old.p_date || today())}"></label>
       <label>Название (необязательно)<input name="title" maxlength="150" value="${esc(old.p_title)}"></label>
-      <button data-main>Записать перевод</button><button type="button" data-act="wallet-transfers">Отмена</button></form></section>`);
+      <button data-main data-feature="transfers">Записать перевод</button><button type="button" data-act="wallet-transfers" data-feature="transfers">Отмена</button></form></section>`);
     focus('[name=from_wallet_id]');
   }
 

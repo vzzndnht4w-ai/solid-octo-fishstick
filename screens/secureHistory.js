@@ -38,7 +38,7 @@ function options(items) {
 export function mountHistory({root,render,entries,scope,userId,wallets,categories,row}) {
   render(`<section aria-labelledby="sa-history-title">
     <div class="sa-row"><h2 id="sa-history-title" tabindex="-1">Поиск операций</h2><button type="button" data-act="history-back">К списку операций</button></div>
-    <p id="sa-history-hint">По загруженным операциям: ${scope === 'shared' ? 'общим' : 'личным'}. Переводы и корректировки остатков находятся в разделе «Счета».</p>
+    <p id="sa-history-hint">По загруженным операциям: ${scope === 'shared' ? 'общим' : 'личным'}. Переводы и корректировки остатков не входят в поиск.</p>
     <p data-history-metadata aria-live="polite" hidden></p>
     <form data-history-form aria-describedby="sa-history-hint">
       <label>Название операции<input name="query" type="search" maxlength="150" autocomplete="off"></label>

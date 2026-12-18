@@ -55,7 +55,9 @@ def check(browser, base):
             actor = req.headers["authorization"].removeprefix("Bearer ")
             name = endpoint.rsplit("/", 1)[1]
             readable = {w["id"]:w for w in wallets if w["scope"] == "shared" or w["owner"] == actor}
-            if name == "we_pair_state":
+            if name == "we_client_features":
+                result = {"wallets":True,"transfers":True}
+            elif name == "we_pair_state":
                 result = {"id":"pair","members":2}
             elif name == "we_entry_list":
                 result = [e for e in money if e["scope"] == "shared" or e["owner"] == actor]

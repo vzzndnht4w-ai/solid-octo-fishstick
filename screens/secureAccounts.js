@@ -4,6 +4,7 @@ import { createWalletScreen, entryRequest, fetchWallets, walletBalance, walletFi
 import { createBudgetScreen } from './secureBudgets.js';
 import { categorizedEntryRequest, categoryField, createCategoryScreen, fetchCategories } from './secureCategories.js';
 import { historyEntries, mountHistory } from './secureHistory.js';
+import { featureLabels, normalizeFeatures, rpcFeature } from './secureFeatures.js';
 
 const esc = v => String(v ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"','&quot;');
 const today = () => {
@@ -30,9 +31,68 @@ export async function renderSecure(root, api) {
   let user, pair, entries = [], trashed = null, scope = 'personal', busy = false;
   let authMode = 'login', authMethod = 'email', pendingPhone = '', smsAllowedAt = 0, resendTimer;
   let phoneStatus = 'unknown', phoneCheck = 0;
-  const rpc = (name, args = {}) => api.rpc('we_' + name, args);
+  let features = normalizeFeatures(), featureState = 'checking', featureCheck = 0;
+  const canFeature = key => features[key] === true;
+  function resetFeatures() {
+    featureCheck++;
+    features = normalizeFeatures();
+    featureState = 'checking';
+  }
+  function featureNotice() {
+    if (featureState === 'checking') return 'Проверяем доступность дополнительных разделов…';
+    if (featureState === 'offline') return 'Не удалось проверить дополнительные разделы. Эта проверка не влияет на журнал и корзину.';
+    const absent = Object.keys(featureLabels).filter(key => !canFeature(key)).map(key => featureLabels[key]);
+    return absent.length ? 'Пока недоступны: ' + absent.join(', ') + '. Эта проверка не влияет на журнал и корзину.' : '';
+  }
+  function updateFeatureNav() {
+    const status = root.querySelector('[data-secure-features]');
+    if (!status) return;
+    status.textContent = featureNotice();
+    status.hidden = !status.textContent;
+    const retry = root.querySelector('[data-act=feature-refresh]');
+    if (retry) {
+      retry.hidden = status.hidden;
+      retry.disabled = featureState === 'checking';
+    }
+    for (const button of root.querySelectorAll('button[data-feature]')) button.disabled = !canFeature(button.dataset.feature);
+  }
+  async function checkFeatures() {
+    if (!user || !api.session()) return;
+    const check = ++featureCheck;
+    featureState = 'checking';
+    updateFeatureNav();
+    try {
+      const result = await api.rpc('we_client_features', {});
+      if (check !== featureCheck || !api.session()) return;
+      features = normalizeFeatures(result);
+      featureState = 'checked';
+    } catch (error) {
+      if (check !== featureCheck || !api.session()) return;
+      features = normalizeFeatures();
+      featureState = error?.status === 404 ? 'checked' : 'offline';
+    }
+    updateFeatureNav();
+  }
+  function featureButton(key, label, active = '') {
+    return `<button data-act="${key}" data-feature="${key}" ${canFeature(key) ? '' : 'disabled'} ${active}>${label}</button>`;
+  }
+  async function rpc(name, args = {}) {
+    const feature = rpcFeature(name);
+    if (feature && !canFeature(feature)) throw Error('Раздел пока недоступен. Проверьте подключение дополнительных разделов.');
+    const check = featureCheck;
+    try { return await api.rpc('we_' + name, args); }
+    catch (error) {
+      // RPC может существовать в базе, но ещё не быть доступен через PostgREST.
+      // Не пробуем запасной путь записи после ошибки.
+      if (feature && error?.code === 'PGRST202' && check === featureCheck && api.session()) {
+        features = normalizeFeatures({...features,[feature]:false});
+        updateFeatureNav();
+      }
+      throw error;
+    }
+  }
   const walletScreen = createWalletScreen({
-    root, rpc, today, userId:() => user?.id, canShare:() => Boolean(pair),
+    root, rpc, today, userId:() => user?.id, canShare:() => Boolean(pair), canFeature,
     render:(content, notice) => paint(`${areas('wallets')}${content}`, notice, true),
   });
   const categoryScreen = createCategoryScreen({root,rpc,render:paint,userId:() => user?.id,canShare:() => Boolean(pair)});
@@ -49,10 +109,12 @@ export async function renderSecure(root, api) {
     if (result?.id !== id) throw Error('Сервер не подтвердил изменение. Обновите список операций.');
   }
   function paint(content, notice = '', inWallets = false) {
-    root.innerHTML = `<div class="secure"><header><h1>${user ? 'Мы' : 'Отдельные аккаунты'}</h1>${user ? `<div class="sa-head-actions">
-      <button data-act="wallets" ${inWallets ? 'aria-current="page"' : ''}>Счета</button><button data-act="logout">Выйти</button></div>` : ''}</header>
-      ${user ? `<p>${user.email ? esc(user.email) : 'Вход по телефону'}</p>` : ''}
+    root.innerHTML = `<div class="secure"><header><h1 id="sa-title" tabindex="-1">${user ? 'Мы' : 'Отдельные аккаунты'}</h1>${user ? `<div class="sa-head-actions">
+      ${featureButton('wallets','Счета',inWallets ? 'aria-current="page"' : '')}<button data-act="logout">Выйти</button></div>` : ''}</header>
+      ${user ? `<p>${user.email ? esc(user.email) : 'Вход по телефону'}</p>
+      <p aria-live="polite" data-secure-features></p><button type="button" data-act="feature-refresh">Проверить дополнительные разделы</button>` : ''}
       <p role="status" tabindex="-1">${esc(notice)}</p><p role="alert" tabindex="-1"></p>${content}</div>`;
+    if (user) updateFeatureNav();
   }
   function authForm(email, phone) {
     const register = authMode === 'register';
@@ -142,20 +204,24 @@ export async function renderSecure(root, api) {
     if (!user) return signedOut('Войдите в аккаунт.');
     pendingPhone = '';
     clearTimeout(resendTimer);
+    resetFeatures();
+    void checkFeatures();
     await load();
+    root.querySelector('#sa-title')?.focus();
   }
   function areas(selected = scope) {
     const buttons = [['personal', 'Личные'], ['shared', 'Общие'], ['trash', 'Корзина']];
     return `<div class="sa-tabs sa-areas" role="group" aria-label="Область учёта">${buttons.map(([act, label]) =>
       `<button data-act="${act}" aria-pressed="${act === selected}">${label}</button>`).join('')}</div>`;
   }
+  const entryAmount = t => (t.kind === 'income' ? '+' : '−') + formatMoney(t.amount);
   function entryHead(t) {
-    return `<div class="sa-row"><b>${esc(t.title)}</b><b>${t.kind === 'income' ? '+' : '−'}${formatMoney(t.amount)}</b></div>`;
+    return `<div class="sa-row"><b>${esc(t.title)}</b><b>${entryAmount(t)}</b></div>`;
   }
   function entryRow(t) {
     return `<article>${entryHead(t)}
       <small>${esc(t.date)} · ${t.owner === user.id ? 'Вы' : 'Партнёр'}</small>
-      ${t.owner === user.id ? `<div class="sa-row"><button data-act="edit" data-id="${esc(t.id)}">Изменить</button><button data-act="to-trash" data-id="${esc(t.id)}" aria-label="В корзину: ${esc(t.title)}">В корзину</button></div>` : ''}</article>`;
+      ${t.owner === user.id ? `<div class="sa-row"><button data-act="edit" data-id="${esc(t.id)}" aria-label="Изменить: ${esc(t.title)} · ${esc(t.date)} · ${entryAmount(t)}">Изменить</button><button data-act="to-trash" data-id="${esc(t.id)}" aria-label="В корзину: ${esc(t.title)}">В корзину</button></div>` : ''}</article>`;
   }
   function searchHistory() {
     if (!api.session() || scope === 'shared' && !pair) return;
@@ -177,7 +243,7 @@ export async function renderSecure(root, api) {
         <p>${net === null ? 'Не удалось рассчитать итог. Обновите журнал.' : 'Это итог операций, не остаток на счетах. Начальные остатки, сверки и переводы сюда не входят.'}</p>
         <button data-main data-act="new">Добавить операцию</button></section>
         <section><div class="sa-row"><h2>Операции</h2><div class="sa-head-actions">
-          <button data-act="history">Поиск и фильтры</button><button data-act="categories">Категории</button><button data-act="budgets">Бюджеты</button><button data-act="refresh">Обновить</button></div></div>
+          <button data-act="history">Поиск и фильтры</button>${featureButton('categories','Категории')}${featureButton('budgets','Бюджеты')}<button data-act="refresh">Обновить</button></div></div>
         ${list.map(entryRow).join('') || '<p>Здесь появятся доходы и расходы.</p>'}</section>`}`, notice);
   }
   function trashDashboard(notice = '') {
@@ -202,18 +268,22 @@ export async function renderSecure(root, api) {
     trashDashboard();
     root.querySelector('#sa-trash-title')?.focus();
   }
-  async function editor(t) {
-    root.querySelector('[role=status]').textContent = 'Загружаем счета и категории…';
-    const [walletResult,categoryResult] = await Promise.allSettled([fetchWallets(rpc,user.id),fetchCategories(rpc,user.id)]);
+  async function editor(t, fromHistory = false) {
+    const checkWallets = canFeature('wallets'), checkCategories = canFeature('categories');
+    if (checkWallets || checkCategories) root.querySelector('[role=status]').textContent = 'Загружаем счета и категории…';
+    const [walletResult,categoryResult] = await Promise.allSettled([
+      checkWallets ? fetchWallets(rpc,user.id) : null,
+      checkCategories ? fetchCategories(rpc,user.id) : null,
+    ]);
     if (!api.session()) throw Error('Сессия истекла. Войдите снова.');
-    const wallets = walletResult.status === 'fulfilled' ? walletResult.value : null;
-    const categories = categoryResult.status === 'fulfilled' ? categoryResult.value : null;
-    const walletWarning = !wallets && walletResult.reason?.status !== 404 && !t?.wallet_id
+    const wallets = canFeature('wallets') && walletResult.status === 'fulfilled' ? walletResult.value : null;
+    const categories = canFeature('categories') && categoryResult.status === 'fulfilled' ? categoryResult.value : null;
+    const walletWarning = checkWallets && !wallets && walletResult.reason?.status !== 404 && !t?.wallet_id
       ? '<p>Счета сейчас недоступны. Можно сохранить операцию без счёта.</p>' : '';
-    const categoryWarning = !categories && categoryResult.reason?.status !== 404 && !t?.category_id
+    const categoryWarning = checkCategories && !categories && categoryResult.reason?.status !== 404 && !t?.category_id
       ? '<p>Категории сейчас недоступны. Можно сохранить операцию без категории.</p>' : '';
     paint(`<section><h2>${scope === 'shared' ? 'Общая операция' : 'Личная операция'}</h2><p>${scope === 'shared' ? 'Партнёр увидит сумму и название, а также счёт и категорию, если они выбраны.' : 'Видна только вам.'}</p>
-      <form data-form="save" data-id="${esc(t?.id)}">
+      <form data-form="save" data-id="${esc(t?.id)}"${fromHistory ? ' data-return-history' : ''}>
       <label>Тип<select name="kind"><option value="expense">Расход</option><option value="income" ${t?.kind === 'income' ? 'selected' : ''}>Доход</option></select></label>
       <label>Сумма, ₽<input inputmode="decimal" name="amount" required value="${t ? (t.amount/100).toFixed(2).replace('.',',') : ''}"></label>
       <label>Название<input name="title" maxlength="150" required value="${esc(t?.title)}"></label>
@@ -230,11 +300,11 @@ export async function renderSecure(root, api) {
     paintCategory();
     root.querySelector('[name=amount]').focus();
   }
-  async function load() {
+  async function load(notice = '') {
     trashed = null;
     paint('<button data-act="refresh">Повторить загрузку</button>', 'Загружаем операции…');
     [pair, entries] = await Promise.all([rpc('pair_state'), rpc('entry_list')]);
-    dashboard();
+    dashboard(notice);
   }
   async function run(fn) {
     if (busy) return;
@@ -244,6 +314,7 @@ export async function renderSecure(root, api) {
     catch (e) {
       if (user && !api.session()) {
         user = pair = trashed = null; entries = []; scope = 'personal';
+        resetFeatures();
         walletScreen.reset();
         categoryScreen.reset();
         budgetScreen.reset();
@@ -281,13 +352,15 @@ export async function renderSecure(root, api) {
       return;
     }
     const b = e.target.closest('[data-act]');
-    if (!b || !user) return;
+    if (!b || !user || b.disabled) return;
+    if (b.dataset.act === 'feature-refresh') { if (!busy) void checkFeatures(); return; }
     run(async () => {
       const act = b.dataset.act;
       if (act === 'logout') {
         paint('', 'Завершаем сеанс…');
         const logout = api.logout();
         user = pair = trashed = null; entries = []; scope = 'personal';
+        resetFeatures();
         walletScreen.reset();
         categoryScreen.reset();
         budgetScreen.reset();
@@ -321,7 +394,17 @@ export async function renderSecure(root, api) {
         root.querySelector('[role=status]')?.focus();
         return;
       }
-      if (act === 'cancel') return dashboard();
+      if (act === 'cancel') {
+        const form = b.closest('form[data-form=save]');
+        const id = form?.dataset.id;
+        const fromHistory = form?.hasAttribute('data-return-history');
+        dashboard();
+        const target = fromHistory ? root.querySelector('[data-act=history]') : id
+          ? [...root.querySelectorAll('[data-act=edit]')].find(button => button.dataset.id === id)
+          : root.querySelector('[data-act=new]');
+        (target ?? root.querySelector('#sa-title'))?.focus();
+        return;
+      }
       if (act === 'new') return editor();
       if (act === 'invite') {
         const code = await rpc('pair_invite');
@@ -332,7 +415,7 @@ export async function renderSecure(root, api) {
       if (act === 'edit' || act === 'to-trash') {
         const t = entries.find(t => t.id === b.dataset.id && t.owner === user.id);
         if (!t) return;
-        if (act === 'edit') return editor(t);
+        if (act === 'edit') return editor(t, Boolean(b.closest('[data-history-results]')));
         const shared = t.scope === 'shared' ? 'Партнёр тоже перестанет её видеть. ' : '';
         if (!confirm(`Переместить «${t.title}» на ${formatMoney(t.amount)} в корзину?
 
@@ -386,9 +469,16 @@ ${shared}Операцию можно восстановить в течение 
           const params = {p_id:f.dataset.id || (f.dataset.newId ||= crypto.randomUUID()),p_kind:values.kind,
             p_scope:scope,p_title:values.title.trim(),p_amount:amount,p_date:values.date};
           const previous = entries.find(t => t.id === f.dataset.id);
-          const request = categorizedEntryRequest(params,values,previous) ?? entryRequest(params,values.wallet_id,previous?.wallet_id);
+          // Отсутствующее поле ничего не отвязывает. Совместимый RPC на сервере
+          // сохраняет прежние ссылки; форма, предлагающая смену ссылки, требует нового RPC.
+          if (previous?.category_id && values.category_id === undefined && previous.kind !== params.p_kind)
+            throw Error('Чтобы сменить тип этой операции, сначала загрузите список категорий.');
+          const request = (values.category_id === undefined ? null : categorizedEntryRequest(params,values,previous)) ??
+            (values.wallet_id === undefined ? ['entry_save', params] : entryRequest(params,values.wallet_id,previous?.wallet_id));
           await rpc(...request);
-          break;
+          await load('Операция сохранена.');
+          root.querySelector('[role=status]')?.focus();
+          return;
         }
       }
       await load();
@@ -396,7 +486,6 @@ ${shared}Операцию можно восстановить в течение 
   };
   paint('', 'Проверяем вход…');
   await run(async () => {
-    user = api.settings() && (await api.session())?.user;
-    if (user) await load(); else signedOut();
+    if (api.settings() && api.session()) await openAccount(); else signedOut();
   });
 }

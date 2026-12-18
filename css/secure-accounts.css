@@ -11,6 +11,11 @@
 .secure button,.secure input,.secure select { min-height:44px; margin:0; padding:10px 14px; font:inherit; border-radius:12px; background:var(--surface2); color:var(--ink); border:0; }
 .secure input,.secure select { width:100%; font-size:16px; }
 .secure button[data-main],.secure button[aria-pressed=true],.secure button[aria-current=page] { background:var(--accent); color:var(--on-accent); }
+/* The close surface tones alone do not outline these controls. */
+.secure input:not([type=checkbox]),.secure select,.secure button:not([data-main]):not([aria-pressed=true]):not([aria-current=page]) {
+  border:1px solid var(--muted);
+  border-color:color-mix(in srgb,var(--muted) 78%,var(--surface));
+}
 .secure .sa-tabs { display:flex; gap:6px; }
 .secure .sa-tabs button { flex:1; }
 .secure .sa-areas button { padding-inline:8px; }

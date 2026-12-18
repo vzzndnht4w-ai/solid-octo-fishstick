@@ -14,6 +14,7 @@ const transfersUpgrade = readFileSync(new URL('../docs/accounts-auth-transfers.s
 const adjustmentsUpgrade = readFileSync(new URL('../docs/accounts-auth-adjustments.sql',import.meta.url),'utf8');
 const categoriesUpgrade = readFileSync(new URL('../docs/accounts-auth-categories.sql',import.meta.url),'utf8');
 const budgetsUpgrade = readFileSync(new URL('../docs/accounts-auth-budgets.sql',import.meta.url),'utf8');
+const featureUpgrade = readFileSync(new URL('../docs/accounts-auth-client-features.sql',import.meta.url),'utf8');
 await db.exec(`create role authenticated; create role anon; create schema auth;
 create table auth.users(id uuid primary key, email text, email_confirmed_at timestamptz,
   phone text, phone_confirmed_at timestamptz, is_anonymous boolean not null default false);
@@ -86,6 +87,12 @@ await assert.rejects(db.exec(transfersUpgrade),/Сначала установи�
 await db.exec('rollback');
 await db.exec(trashUpgrade);
 await login(6);
+await assert.rejects(rpc('client_features'),{code:'42883'});
+assert.deepEqual(await rpc('entry_list'),beforeUpgradePartner);
+await db.exec('reset role');await db.exec(featureUpgrade);await db.exec(featureUpgrade);
+const noOptionalFeatures = {wallets:false,transfers:false,adjustments:false,categories:false,budgets:false,goals:false};
+await login(1);assert.deepEqual(await rpc('client_features'),noOptionalFeatures);
+await login(6);assert.deepEqual(await rpc('client_features'),noOptionalFeatures);
 assert.deepEqual(await rpc('entry_list'),beforeUpgradePartner);
 assert.deepEqual(await rpc('entry_trash'),[]);
 await assert.rejects(rpc('entry_to_trash',[keptShared.id]),{code:'42501'});
@@ -792,5 +799,25 @@ await login(4);
 assert.ok((await rpc('category_list')).some(c=>c.id===groupCategory.id));
 assert.equal((await rpc('entry_list')).find(e=>e.id===groupItem.id).category_id,groupCategory.id);
 await exact(groupCategoryWallet.id,-21);
+
+// The exact same availability RPC reports subsequently installed features, not row contents.
+const optionalFeatures = {wallets:true,transfers:true,adjustments:true,categories:true,budgets:true,goals:false};
+assert.deepEqual(await rpc('client_features'),optionalFeatures);
+await login(6);assert.deepEqual(await rpc('client_features'),optionalFeatures);
+for (const i of [5,7,8,9]) {
+  await login(i);await assert.rejects(rpc('client_features'),{code:'42501'});
+}
+await db.exec('reset role; set role anon');
+await assert.rejects(rpc('client_features'),{code:'42501'});
+await db.exec('reset role; revoke execute on function public.we_entry_save_with_category(uuid,date,bigint,text,text,text,uuid,uuid) from authenticated');
+await login(1);
+assert.deepEqual(await rpc('client_features'),{...optionalFeatures,categories:false,budgets:false});
+assert.ok(Array.isArray(await rpc('entry_list')));
+assert.ok(Array.isArray(await rpc('entry_trash')));
+await db.exec('reset role; grant execute on function public.we_entry_save_with_category(uuid,date,bigint,text,text,text,uuid,uuid) to authenticated');
+await db.exec('revoke execute on function public.we_wallet_save(uuid,text,text,text) from authenticated');
+await login(1);assert.deepEqual(await rpc('client_features'),noOptionalFeatures);
+await db.exec('reset role; grant execute on function public.we_wallet_save(uuid,text,text,text) to authenticated');
+await login(1);assert.deepEqual(await rpc('client_features'),optionalFeatures);
 
 console.log('PASS');await db.close();

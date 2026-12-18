@@ -2,6 +2,7 @@
 import functools
 import http.server
 import json
+import re
 import os
 import shutil
 import threading
@@ -22,7 +23,7 @@ def check(browser, base):
     entries = {"old": {"id": "old", "owner": "author", "scope": "personal", "kind": "expense",
                        "title": "Старая запись", "date": "2026-01-01", "amount": 100, "wallet_id": None}}
     calls, page_errors = [], []
-    wallets_ready, linked_ready = True, True
+    wallets_ready, linked_ready, discovery = True, True, "ready"
 
     def route(request):
         req = request.request
@@ -43,8 +44,18 @@ def check(browser, base):
             actor = req.headers["authorization"].removeprefix("Bearer ")
             name = endpoint.rsplit("/", 1)[1]
             calls.append((actor, name, payload))
-            if name == "we_pair_state":
+            if name == "we_client_features":
+                assert payload == {}
+                if discovery == "missing":
+                    status, result = 404, {"code":"PGRST202","message":"Function missing"}
+                elif discovery == "offline":
+                    return request.abort("timedout")
+                else:
+                    result = {"wallets": True}
+            elif name == "we_pair_state":
                 result = {"id": "pair", "members": 2}
+            elif name == "we_entry_trash":
+                result = []
             elif name == "we_entry_list":
                 result = [e for e in entries.values() if e["owner"] == actor or e["scope"] == "shared"]
             elif (name.startswith("we_wallet_") and not wallets_ready) or (name == "we_entry_save_with_wallet" and not linked_ready):
@@ -71,12 +82,11 @@ def check(browser, base):
                 ident = payload["p_id"]
                 prev = entries.get(ident)
                 assert not prev or prev["owner"] == actor
-                wallet_id = payload.get("p_wallet_id")
+                wallet_id = payload.get("p_wallet_id") if name == "we_entry_save_with_wallet" else (prev or {}).get("wallet_id")
                 if wallet_id:
                     w = wallets[wallet_id]
                     assert w["scope"] == payload["p_scope"] and (w["owner"] == actor or w["scope"] == "shared")
                     assert not w["archived_at"] or (prev and prev["wallet_id"] == wallet_id)
-                assert name != "we_entry_save" or not (prev and prev["wallet_id"])
                 entries[ident] = {field: payload["p_" + field] for field in ("id", "scope", "kind", "date", "amount", "title")}
                 entries[ident].update(owner=actor, wallet_id=wallet_id)
                 result = {"id": ident}
@@ -99,7 +109,7 @@ def check(browser, base):
         page.get_by_label("Электронная почта").fill(actor + "@example.test")
         page.get_by_label("Пароль").fill("synthetic-password")
         page.get_by_role("button", name="Войти по почте").click()
-        expect(page.get_by_role("button", name="Выйти", exact=True)).to_be_visible()
+        expect(page.get_by_role("heading", name="Мы", exact=True)).to_be_focused()
         return context, page
 
     def button(page, name):
@@ -142,8 +152,11 @@ def check(browser, base):
     expect(author.get_by_text("Старая запись", exact=True)).to_be_visible()
     entry_form(author, "Возврат", "17,30", private_id)
     author.locator("form[data-form=save] select[name=kind]").select_option("income")
-    button(author, "Сохранить").click()
+    button(author, "Сохранить").press("Enter")
+    expect(author.get_by_role("status").filter(has_text="Операция сохранена.")).to_be_focused()
     expect(author.get_by_text("Возврат", exact=True)).to_be_visible()
+    expect(author.get_by_role("button", name=re.compile(r"^Изменить: Возврат · "))).to_be_visible()
+    expect(author.get_by_role("button", name=re.compile(r"^Изменить: Старая запись · "))).to_be_visible()
     assert entries["old"]["wallet_id"] is None
     button(partner, "Общие").click()
     entry_form(partner, "Продукты", "135,50", shared_id)
@@ -166,8 +179,14 @@ def check(browser, base):
     button(partner, "Добавить операцию").click()
     picker = partner.locator("select[name=wallet_id]")
     expect(picker.locator("option")).to_have_count(1)
-    button(partner, "Отмена").click()
-    button(partner, "Изменить").click()
+    button(partner, "Отмена").press("Enter")
+    expect(button(partner, "Добавить операцию")).to_be_focused()
+    edit = partner.get_by_role("button", name=re.compile(r"^Изменить: Продукты · "))
+    edit.press("Enter")
+    expect(picker).to_have_value(shared_id)
+    button(partner, "Отмена").press("Enter")
+    expect(edit).to_be_focused()
+    edit.press("Enter")
     expect(picker).to_have_value(shared_id)
     expect(picker.locator("option:checked")).to_contain_text("В архиве")
     button(partner, "Сохранить").click()
@@ -186,14 +205,42 @@ def check(browser, base):
     button(author, "Отмена").click()
 
     wallets_ready = False
-    button(author, "Счета").click()
-    expect(author.get_by_role("alert")).to_contain_text("Счета пока не подключены")
-    button(author, "Личные").click()
-    entry_form(author, "Запись без обновления", "10")
-    expect(author.locator("select[name=wallet_id]")).to_have_count(0)
-    button(author, "Сохранить").click()
-    expect(author.get_by_text("Запись без обновления", exact=True)).to_be_visible()
-    assert [payload["p_title"] for _, name, payload in calls if name == "we_entry_save"] == ["Запись без обновления"]
+    discovery = "missing"
+    cc, old = signed_in("author", 375, "light")
+    expect(old.get_by_text("Пока недоступны: Счета", exact=False)).to_be_visible()
+    for title in ("Счета", "Категории", "Бюджеты"):
+        expect(button(old, title)).to_be_disabled()
+    expect(button(old, "Общие")).to_be_enabled()
+    calls_before_old = len(calls)
+    button(old, "Корзина").click()
+    expect(old.get_by_text("Корзина пуста.")).to_be_visible()
+    button(old, "Личные").click()
+    entry_form(old, "Запись без обновления", "10")
+    discovery = "offline"
+    button(old, "Проверить дополнительные разделы").click()
+    expect(old.get_by_text("Не удалось проверить дополнительные разделы.", exact=False)).to_be_visible()
+    expect(old.get_by_label("Название", exact=True)).to_have_value("Запись без обновления")
+    expect(old.get_by_label("Сумма, ₽")).to_have_value("10")
+    expect(old.locator("select[name=wallet_id]")).to_have_count(0)
+    button(old, "Сохранить").click()
+    expect(old.get_by_text("Запись без обновления", exact=True)).to_be_visible()
+    row = old.get_by_role("article").filter(has_text="Возврат")
+    row.get_by_role("button", name="Изменить").click()
+    expect(old.get_by_text("Текущая привязка сохранится.", exact=False)).to_be_visible()
+    old.get_by_label("Название", exact=True).fill("Возврат уточнён")
+    button(old, "Сохранить").click()
+    expect(old.get_by_text("Возврат уточнён", exact=True)).to_be_visible()
+    assert next(e for e in entries.values() if e["title"] == "Возврат уточнён")["wallet_id"] == private_id
+    assert {name for _, name, _ in calls[calls_before_old:]} == {
+        "we_client_features", "we_entry_trash", "we_pair_state", "we_entry_list", "we_entry_save"}
+    discovery, wallets_ready, linked_ready = "ready", True, True
+    button(old, "Проверить дополнительные разделы").click()
+    open_wallets(old)
+    expect(old.get_by_text("Личная карта", exact=True)).to_be_visible()
+    expect(button(old, "Переводы между счетами")).to_have_count(0)
+    cc.close()
+    assert [payload["p_title"] for _, name, payload in calls if name == "we_entry_save"] == [
+        "Запись без обновления", "Возврат уточнён"]
     assert not page_errors, page_errors
     ca.close()
     cb.close()

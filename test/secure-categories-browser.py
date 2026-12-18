@@ -2,6 +2,7 @@
 import functools
 import http.server
 import json
+import re
 import os
 import shutil
 import threading
@@ -45,7 +46,9 @@ def check(browser, base):
             actor = req.headers["authorization"].removeprefix("Bearer ")
             name = endpoint.rsplit("/", 1)[1]
             calls.append((actor,name,payload))
-            if name == "we_pair_state":
+            if name == "we_client_features":
+                result = {"wallets":True,"categories":True,"budgets":True}
+            elif name == "we_pair_state":
                 result = {"id":"pair","members":2}
             elif name == "we_entry_list":
                 result = [e for e in entries.values() if (e["scope"] == "shared" or e["owner"] == actor)
@@ -204,14 +207,14 @@ def check(browser, base):
     entry_form(partner,"Не сохраняем")
     expect(picker(partner).locator("option")).to_have_count(1)
     button(partner,"Отмена").click()
-    button(partner,"Изменить").click()
+    partner.get_by_role("button", name=re.compile(r"^Изменить: Кофе · ")).click()
     expect(picker(partner)).to_have_value(expense)
     expect(picker(partner).locator("option:checked")).to_contain_text("В архиве")
     button(partner,"Сохранить").click()
     expect(partner.get_by_text("Кофе",exact=True)).to_be_visible()
     assert entries[entry["id"]]["category_id"] == expense
 
-    button(partner,"Изменить").click()
+    partner.get_by_role("button", name=re.compile(r"^Изменить: Кофе · ")).click()
     kind_choice(partner).select_option("income")
     expect(picker(partner)).to_have_value("")
     expect(picker(partner).locator("option")).to_have_count(2)
@@ -244,7 +247,7 @@ def check(browser, base):
 
     list_ready = False
     saves = sum(name.startswith("we_entry_save") for _,name,_ in calls)
-    button(partner,"Изменить").click()
+    partner.get_by_role("button", name=re.compile(r"^Изменить: Кофе · ")).click()
     expect(partner.get_by_text("Текущая категория сохранится",exact=False)).to_be_visible()
     kind_choice(partner).select_option("expense")
     button(partner,"Сохранить").click()
@@ -252,10 +255,7 @@ def check(browser, base):
     assert sum(name.startswith("we_entry_save") for _,name,_ in calls) == saves
     assert entries[entry["id"]]["category_id"] == income
     button(partner,"Отмена").click()
-    open_link = button(partner,"Категории")
-    open_link.click()
-    expect(partner.get_by_role("alert")).to_contain_text("Категории пока не подключены")
-    button(partner,"К операциям").click()
+    expect(button(partner,"Категории")).to_be_disabled()
     entry_form(partner,"Обычная запись")
     expect(picker(partner)).to_have_count(0)
     button(partner,"Сохранить").click()
@@ -265,10 +265,8 @@ def check(browser, base):
         button(page,"Бюджеты").click()
         expect(page.get_by_role("heading",name="Бюджеты",exact=True)).to_be_focused()
 
-    button(partner,"Бюджеты").click()
-    expect(partner.get_by_role("alert")).to_contain_text("Бюджеты пока не подключены")
-    button(partner,"К операциям").click()
-    expect(button(partner,"Бюджеты")).to_be_focused()
+    expect(button(partner,"Бюджеты")).to_be_disabled()
+    assert not any(actor == "partner" and name == "we_budget_list" for actor,name,_ in calls)
     expect(partner.get_by_text("Обычная запись",exact=True)).to_be_visible()
     assert not any(name == "we_budget_save" for _,name,_ in calls)
     budgets_ready = list_ready = link_ready = True
@@ -302,6 +300,9 @@ def check(browser, base):
     expect(author.get_by_role("status")).to_contain_text("Лимит уже изменили")
     assert limits[(expense,"2028-02")] == "900"
 
+    button(partner,"Проверить дополнительные разделы").click()
+    expect(button(partner,"Категории")).to_be_enabled()
+    expect(button(partner,"Бюджеты")).to_be_enabled()
     entry_form(partner,"Расход в бюджет")
     partner.locator("input[name=date]").fill("2028-02-29")
     picker(partner).select_option(expense)

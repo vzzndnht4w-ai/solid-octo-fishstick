@@ -2,6 +2,7 @@
 import functools
 import http.server
 import json
+import re
 import os
 import shutil
 import threading
@@ -67,7 +68,9 @@ def check(browser, base):
             name = endpoint.rsplit("/", 1)[1]
             assert req.post_data_json == {}, (name, req.post_data_json)
             calls.append((actor, name))
-            if name == "we_pair_state":
+            if name == "we_client_features":
+                result = {"wallets":True,"categories":True}
+            elif name == "we_pair_state":
                 result = {"id": "pair", "members": 2}
             elif name == "we_entry_list":
                 result = [e for e in entries if e["owner"] == actor or e["scope"] == "shared"]
@@ -160,9 +163,14 @@ def check(browser, base):
     expect(partner.get_by_text("Общая оплата партнёра",exact=True)).to_be_visible()
     expect(partner.get_by_text("Чек партнёра",exact=True)).to_have_count(0)
     expect(partner.get_by_role("article").filter(has_text="Общая оплата автора")
-           .get_by_role("button",name="Изменить")).to_have_count(0)
-    expect(partner.get_by_role("article").filter(has_text="Общая оплата партнёра")
-           .get_by_role("button",name="Изменить")).to_be_visible()
+           .get_by_role("button",name=re.compile(r"^Изменить: "))).to_have_count(0)
+    edit = partner.get_by_role("button", name=re.compile(r"^Изменить: Общая оплата партнёра · "))
+    expect(edit).to_be_visible()
+    edit.press("Enter")
+    expect(partner.get_by_label("Сумма, ₽")).to_be_focused()
+    button(partner,"Отмена").press("Enter")
+    expect(button(partner,"Поиск и фильтры")).to_be_focused()
+    open_search(partner)
     assert partner.evaluate("document.documentElement.scrollWidth") == 390
     button(author,"Выйти").click()
     signin(author,"partner")
