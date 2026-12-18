@@ -1,0 +1,27 @@
+// Build a release variant identity; signing is always the separate local export step.
+def id = providers.gradleProperty('wePlayApplicationId').orNull
+def code = providers.gradleProperty('wePlayVersionCode').orNull
+def name = providers.gradleProperty('wePlayVersionName').orNull
+def configured = [id, code, name].any { it != null }
+
+if (configured) {
+    if (!id || !(id ==~ /[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+/) ||
+        id in ['com.example', 'org.example'] || id.startsWith('com.example.') || id.startsWith('org.example.') ||
+        id.tokenize('.').any { it in ['preview', 'adsdemo'] } ||
+        !code || !(code ==~ /[1-9][0-9]{0,9}/) || code.toLong() > 2100000000L ||
+        !name || !(name ==~ /[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}/)) {
+        throw new GradleException('Play release requires a non-preview applicationId and explicit valid versionCode/versionName.')
+    }
+    if (providers.gradleProperty('weAdsPreview').orElse('false').get() != 'false') {
+        throw new GradleException('Google sample ads are not allowed in a Play release.')
+    }
+    androidComponents {
+        onVariants(selector().withBuildType('release')) { variant ->
+            variant.applicationId.set(id)
+            variant.outputs.each { output ->
+                output.versionCode.set(code.toInteger())
+                output.versionName.set(name)
+            }
+        }
+    }
+}

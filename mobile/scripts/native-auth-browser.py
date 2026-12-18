@@ -45,10 +45,24 @@ BRIDGE = """
   };
 })();
 """
+ANDROID_ABOUT = """
+(() => {
+  window.androidBridge = {};
+  window.mockAboutCalls = [];
+  const cap = window.Capacitor ||= {};
+  cap.PluginHeaders = [{name:'WeAbout',methods:[{name:'open',rtype:'promise'}]}];
+  cap.nativePromise = async (plugin, method, params) => {
+    if (plugin !== 'WeAbout' || method !== 'open' || params != null) {
+      throw Error('Unexpected Android About payload');
+    }
+    window.mockAboutCalls.push(method);
+  };
+})();
+"""
 PHONE = "+12025550143"
 
 
-def check(browser, base):
+def check(browser, base, *, android=False):
     fake_os = {"record":None,"received":False}
     writes, network, errors = [], [], []
     confirmed_email = False
@@ -179,12 +193,22 @@ def check(browser, base):
 
     context = browser.new_context(viewport={"width":390,"height":844},is_mobile=True,has_touch=True,service_workers="block")
     context.expose_binding("mockOS",os_bridge)
-    context.add_init_script(BRIDGE)
+    platform = ANDROID_ABOUT if android else "window.webkit={messageHandlers:{bridge:{}}};"
+    context.add_init_script(BRIDGE + platform)
     context.route("**/*",route)
     page = context.new_page()
     page.on("pageerror",lambda error: errors.append(str(error)))
     page.goto(base+"?project=https://not-our-backend.example.test#access_token=forged")
     expect(button(page,"Войти по почте")).to_be_visible()
+    about = button(page,"О приложении")
+    if android:
+        expect(about).to_be_visible()
+        assert page.evaluate("window.mockAboutCalls") == []
+        about.click()
+        page.wait_for_function("window.mockAboutCalls.length === 1")
+        assert page.evaluate("window.mockAboutCalls") == ["open"]
+    else:
+        expect(about).to_have_count(0)
     assert not network and not writes
     expect(page.get_by_text("Настройка Supabase",exact=True)).to_have_count(0)
     expect(page.get_by_text("Открыть прежнюю локальную версию",exact=True)).to_have_count(0)
@@ -193,10 +217,10 @@ def check(browser, base):
     page.get_by_label("Электронная почта").fill("person@example.test")
     page.get_by_label("Пароль").fill("synthetic-password")
     button(page,"Зарегистрироваться по почте").click()
-    expect(page.get_by_role("status")).to_contain_text("Подтвердите адрес")
+    expect(page.locator("#view").get_by_role("status")).to_contain_text("Подтвердите адрес")
     assert not writes
     page.evaluate("mockEmailReturn()")
-    expect(page.get_by_role("status")).to_have_text("Если почта подтверждена, войдите с паролем.")
+    expect(page.locator("#view").get_by_role("status")).to_have_text("Если почта подтверждена, войдите с паролем.")
     assert not writes
 
     page.get_by_label("Пароль").fill("synthetic-password")
@@ -224,7 +248,7 @@ def check(browser, base):
     page.get_by_label("Фактический остаток, ₽").fill("100")
     button(page,"Проверить остаток").click()
     button(page,"Записать начальный остаток").click()
-    expect(page.get_by_role("status")).to_contain_text("Начальный остаток записан")
+    expect(page.locator("#view").get_by_role("status")).to_contain_text("Начальный остаток записан")
 
     button(page,"Переводы между счетами").click()
     button(page,"Записать личный перевод").click()
@@ -241,7 +265,7 @@ def check(browser, base):
     page.get_by_label("Фактический остаток, ₽").fill("80")
     button(page,"Проверить остаток").click()
     button(page,"Записать корректировку").click()
-    expect(page.get_by_role("status")).to_contain_text("Корректировка записана")
+    expect(page.locator("#view").get_by_role("status")).to_contain_text("Корректировка записана")
     assert len(adjustments) == 2 and not entries
 
     button(page,"Личные").click()
@@ -266,7 +290,7 @@ def check(browser, base):
     verify_no_web_session(page)
 
     button(page,"Выйти").click()
-    expect(page.get_by_role("status")).to_have_text("Вы вышли из аккаунта.")
+    expect(page.locator("#view").get_by_role("status")).to_have_text("Вы вышли из аккаунта.")
     assert fake_os["record"] is None
 
     button(page,"По телефону").click()
@@ -280,16 +304,17 @@ def check(browser, base):
     assert PHONE[1:] not in fake_os["record"]
     verify_no_web_session(page)
     button(page,"Выйти").click()
-    expect(page.get_by_role("status")).to_have_text("Вы вышли из аккаунта.")
+    expect(page.locator("#view").get_by_role("status")).to_have_text("Вы вышли из аккаунта.")
     assert fake_os["record"] is None and not errors
     context.close()
 
     no_bridge = browser.new_context(service_workers="block")
+    if android: no_bridge.add_init_script(ANDROID_ABOUT)
     no_bridge.route("**/*",route)
     page = no_bridge.new_page()
     traffic = len(network)
     page.goto(base)
-    expect(page.get_by_role("status")).to_contain_text("Не удалось открыть приложение")
+    expect(page.locator("#view").get_by_role("status")).to_contain_text("Не удалось открыть приложение")
     assert len(network) == traffic
     verify_no_web_session(page)
     no_bridge.close()
@@ -330,8 +355,10 @@ if __name__ == "__main__":
             try:
                 base = f"http://127.0.0.1:{server.server_port}/"
                 check_backend_free(browser, base+"backend-free/")
-                check(browser, base+"configured/")
-                print("PASS: backend-free startup, native auth mock, wallets, transfer, reconciliation and categories from packaged public entry")
+                for android, platform in ((False, "iOS"), (True, "Android")):
+                    check(browser, base+"configured/", android=android)
+                    about = ", About без передачи данных" if android else ""
+                    print(f"PASS: {platform} public entry: native auth, wallet, transfer, reconciliation and categories{about}; synthetic API only")
             finally:
                 browser.close()
                 server.shutdown()

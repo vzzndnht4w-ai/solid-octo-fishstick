@@ -42,13 +42,15 @@ export async function build({ env = process.env, output = join(mobile, 'www') } 
     await copyFile(join(root, file), target);
   }
   for (const file of ['public-start.js', 'native-auth.js']) await copyFile(join(mobile, file), join(output, file));
+  await copyFile(join(mobile, 'node_modules/@capacitor/core/dist/index.js'), join(output, 'capacitor-core.js'));
+  await copyFile(join(mobile, 'node_modules/@capacitor/core/LICENSE'), join(output, 'CAPACITOR-LICENSE.txt'));
   await writeFile(join(output, 'index.html'), template.replace('__WE_CONNECT__', config?.url ?? "'none'"));
   await writeFile(join(output, 'public-config.js'), `export default ${JSON.stringify(config)};\n`);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try { await build(); } catch (error) {
-    console.error('Не удалось собрать iOS ресурсы:', error.message);
+    console.error('Не удалось собрать мобильные ресурсы:', error.message);
     process.exitCode = 1;
   }
 }
