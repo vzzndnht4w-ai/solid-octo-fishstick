@@ -13,6 +13,7 @@ const walletsUpgrade = readFileSync(new URL('../docs/accounts-auth-wallets.sql',
 const transfersUpgrade = readFileSync(new URL('../docs/accounts-auth-transfers.sql',import.meta.url),'utf8');
 const adjustmentsUpgrade = readFileSync(new URL('../docs/accounts-auth-adjustments.sql',import.meta.url),'utf8');
 const categoriesUpgrade = readFileSync(new URL('../docs/accounts-auth-categories.sql',import.meta.url),'utf8');
+const budgetsUpgrade = readFileSync(new URL('../docs/accounts-auth-budgets.sql',import.meta.url),'utf8');
 await db.exec(`create role authenticated; create role anon; create schema auth;
 create table auth.users(id uuid primary key, email text, email_confirmed_at timestamptz,
   phone text, phone_confirmed_at timestamptz, is_anonymous boolean not null default false);
@@ -416,6 +417,8 @@ const beforeAdjustmentWallets = await rpc('wallet_list');
 const beforeAdjustmentEntries = await rpc('entry_list');
 const beforeAdjustmentTransfers = await rpc('transfer_list');
 await db.exec('reset role');
+await assert.rejects(db.exec(budgetsUpgrade),/Сначала установите SQL категорий/);
+await db.exec('rollback');
 await assert.rejects(db.exec(categoriesUpgrade),/Сначала установите SQL корректировок/);
 await db.exec('rollback');
 await db.exec(adjustmentsUpgrade);await db.exec(adjustmentsUpgrade);
@@ -663,6 +666,103 @@ await exact(groupCategoryWallet.id,-21);
 assert.equal((await rpc('entry_list')).find(e=>e.id===groupItem.id).category_id,groupCategory.id);
 await login(4);await archiveCategory(groupCategory.id,false);
 assert.equal((await rpc('category_list')).find(c=>c.id===groupCategory.id).archived_at,null);
+
+// Calendar range, cent precision, no automatic budget/import, and one shared view across principals.
+const oldBudgetEntries = await rpc('entry_list');
+await db.exec('reset role');await db.exec(budgetsUpgrade);
+await login(4);
+const feb = '2028-02', budgetList = (month=feb) => rpc('budget_list',[month]);
+const findBudget = async (id,month=feb) => (await budgetList(month)).find(c=>c.category_id===id);
+const saveBudget = (id,limit,expected=null,month=feb) => rpc('budget_save',[id,month,limit,expected]);
+const budgetEntry = (date,amount,scope,categoryId=null,kind='expense') =>
+  rpc('entry_save_with_category',[null,date,amount,kind,'Тест бюджета',scope,null,categoryId]);
+assert.deepEqual(await rpc('entry_list'),oldBudgetEntries);
+assert.equal((await findBudget(groupCategory.id)).limit_amount,null);
+assert.equal((await findBudget(groupCategory.id,'2026-02')).spent_amount,'21');
+assert.equal((await findBudget(groupCategory.id,'2026-02')).limit_amount,null);
+await assert.rejects(db.exec('select * from we_private.budgets'),{code:'42501'});
+for (const month of ['0000-01','2028-2','2028-13','2028-02-01','2028-02\n',null])
+  await assert.rejects(budgetList(month),{code:'22023'});
+assert.equal((await findBudget(groupCategory.id,'9999-12')).spent_amount,'0');
+for (const amount of ['0','-1','01','1.00','1e2','9007199254740992',null])
+  await assert.rejects(saveBudget(groupCategory.id,amount),{code:'22023'});
+await assert.rejects(saveBudget(groupCategory.id,'100','bad'),{code:'22023'});
+const groupIncomeCategory = await category('shared','income','Не расход бюджета');
+await assert.rejects(saveBudget(groupIncomeCategory.id,'500'),{code:'42501'});
+assert.equal(await findBudget(groupIncomeCategory.id),undefined);
+await budgetEntry('2028-01-31',9000,'shared',groupCategory.id);
+await budgetEntry('2028-02-01',21,'shared',groupCategory.id);
+await budgetEntry('2028-03-01',1100,'shared',groupCategory.id);
+await budgetEntry('2028-02-29',4100,'shared',null);
+await budgetEntry('2028-02-10',5600,'shared',groupIncomeCategory.id,'income');
+await budgetEntry('2028-02-29',String(large),'personal',hiddenCategory.id);
+await budgetEntry('2028-02-01',String(large),'personal',hiddenCategory.id);
+assert.equal((await findBudget(hiddenCategory.id)).spent_amount,String(2n*BigInt(large)));
+const budgetTransferFrom = await wallet('shared','Счёт для теста лимита');
+const budgetTransferTo = await wallet('shared','Второй счёт для теста лимита');
+await move(budgetTransferFrom.id,budgetTransferTo.id,600,randomUUID(),'Перевод и бюджет','2028-02-15');
+const budgetAdjustmentWallet = await wallet('personal','Сверка и лимит');
+const budgetAdjustment = await adjust(budgetAdjustmentWallet.id,'opening','0','600');
+const budgetAdjustmentMonth = budgetAdjustment.created_at.slice(0,7);
+assert.equal((await findBudget(hiddenCategory.id,budgetAdjustmentMonth)).spent_amount,
+  budgetAdjustmentMonth === feb ? String(2n*BigInt(large)) : '0');
+assert.equal((await findBudget(groupCategory.id,'2028-01')).spent_amount,'9000');
+assert.equal((await findBudget(groupCategory.id,'2028-03')).spent_amount,'1100');
+assert.equal((await findBudget(groupCategory.id)).spent_amount,'21');
+
+const sharedLimit = {category_id:groupCategory.id,limit_amount:'500'};
+assert.deepEqual(await saveBudget(groupCategory.id,'500'),sharedLimit);
+assert.deepEqual(await saveBudget(groupCategory.id,'500'),sharedLimit);
+await assert.rejects(saveBudget(groupCategory.id,'501'),{code:'PT409'});
+await assert.rejects(saveBudget(groupCategory.id,'501','500','2028-03'),{code:'PT409'});
+assert.equal((await findBudget(groupCategory.id,'2028-03')).limit_amount,null);
+await saveBudget(hiddenCategory.id,'1000');
+const ownBudget = await findBudget(hiddenCategory.id);
+assert.equal(ownBudget.limit_amount,'1000');
+
+await login(6);
+assert.equal(await findBudget(hiddenCategory.id),undefined);
+await assert.rejects(saveBudget(hiddenCategory.id,'999','1000'),{code:'42501'});
+await assert.rejects(saveBudget(groupCategory.id,'501','500'),{code:'42501'});
+const leapExpense = await budgetEntry('2028-02-29',479,'shared',groupCategory.id);
+const budgetAtLimit = await findBudget(groupCategory.id);
+assert.equal(budgetAtLimit.spent_amount,'500');
+await login(4);assert.deepEqual(await findBudget(groupCategory.id),budgetAtLimit);
+await saveBudget(groupCategory.id,'650','500');
+await saveBudget(groupCategory.id,'650','500');
+await assert.rejects(saveBudget(groupCategory.id,'700','500'),{code:'PT409'});
+assert.equal((await findBudget(groupCategory.id)).limit_amount,'650');
+
+await login(6);
+await rpc('entry_to_trash',[leapExpense.id]);
+await login(4);
+assert.equal((await findBudget(groupCategory.id)).spent_amount,'21');
+await login(6);await rpc('entry_restore',[leapExpense.id]);
+await login(4);
+assert.equal((await findBudget(groupCategory.id)).spent_amount,'500');
+await archiveCategory(groupCategory.id);
+const archivedBudget = await findBudget(groupCategory.id);
+assert.ok(archivedBudget.archived_at);
+assert.equal(archivedBudget.limit_amount,'650');
+assert.equal(archivedBudget.spent_amount,'500');
+assert.equal((await findBudget(groupCategory.id,'2028-01')).spent_amount,'9000');
+await assert.rejects(saveBudget(groupCategory.id,'900'),{code:'42501'});
+await assert.rejects(saveBudget(groupCategory.id,'900','650'),{code:'42501'});
+await assert.rejects(saveBudget(groupCategory.id,'900',null,'2028-04'),{code:'42501'});
+assert.equal(await findBudget(groupCategory.id,'2028-04'),undefined);
+await login(6);assert.deepEqual(await findBudget(groupCategory.id),archivedBudget);
+await login(4);await archiveCategory(groupCategory.id,false);
+const readyBudget = await findBudget(groupCategory.id);
+await db.exec('reset role');await db.exec(budgetsUpgrade);
+await login(4);assert.deepEqual(await findBudget(groupCategory.id),readyBudget);
+await login(2);
+assert.equal(await findBudget(groupCategory.id),undefined);
+await assert.rejects(saveBudget(groupCategory.id,'700','650'),{code:'42501'});
+await login(5);await assert.rejects(budgetList(),{code:'42501'});
+await db.exec('reset role; set role anon');
+await assert.rejects(budgetList(),{code:'42501'});
+await assert.rejects(saveBudget(groupCategory.id,'700','650'),{code:'42501'});
+
 await login(5);
 await assert.rejects(rpc('category_list'),{code:'42501'});
 await assert.rejects(category('personal','income','Не подтверждён'),{code:'42501'});

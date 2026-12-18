@@ -1,7 +1,9 @@
 import { parseMoney, formatMoney } from '../ledger.js';
 import { normalizePhone, phoneCooldownMs } from '../lib/auth.js';
 import { createWalletScreen, entryRequest, fetchWallets, walletField } from './secureWallets.js';
+import { createBudgetScreen } from './secureBudgets.js';
 import { categorizedEntryRequest, categoryField, createCategoryScreen, fetchCategories } from './secureCategories.js';
+import { historyEntries, mountHistory } from './secureHistory.js';
 
 const esc = v => String(v ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"','&quot;');
 const today = () => {
@@ -21,6 +23,7 @@ export async function renderSecure(root, api) {
     render:(content, notice) => paint(`${areas('wallets')}${content}`, notice, true),
   });
   const categoryScreen = createCategoryScreen({root,rpc,render:paint,userId:() => user?.id,canShare:() => Boolean(pair)});
+  const budgetScreen = createBudgetScreen({root,rpc,render:paint,today,userId:() => user?.id,canShare:() => Boolean(pair)});
   async function trashRpc(name, args) {
     try { return await rpc(name, args); }
     catch (error) {
@@ -136,6 +139,17 @@ export async function renderSecure(root, api) {
   function entryHead(t) {
     return `<div class="sa-row"><b>${esc(t.title)}</b><b>${t.kind === 'income' ? '+' : '−'}${formatMoney(t.amount)}</b></div>`;
   }
+  function entryRow(t) {
+    return `<article>${entryHead(t)}
+      <small>${esc(t.date)} · ${t.owner === user.id ? 'Вы' : 'Партнёр'}</small>
+      ${t.owner === user.id ? `<div class="sa-row"><button data-act="edit" data-id="${esc(t.id)}">Изменить</button><button data-act="to-trash" data-id="${esc(t.id)}" aria-label="В корзину: ${esc(t.title)}">В корзину</button></div>` : ''}</article>`;
+  }
+  function searchHistory() {
+    if (!api.session() || scope === 'shared' && !pair) return;
+    const rows = historyEntries(entries,scope,user.id,Boolean(pair));
+    mountHistory({root,render:content => paint(areas() + content),entries:rows,scope,userId:user.id,
+      wallets:() => fetchWallets(rpc,user.id),categories:() => fetchCategories(rpc,user.id),row:entryRow});
+  }
   function dashboard(notice = '') {
     const shared = scope === 'shared';
     const list = entries.filter(t => t.scope === scope && (shared || t.owner === user.id));
@@ -148,10 +162,8 @@ export async function renderSecure(root, api) {
       ${shared && !pair ? '' : `<section><p>${shared ? 'Общий' : 'Личный'} баланс за всё время</p><strong>${formatMoney(total)}</strong>
         <button data-main data-act="new">Добавить операцию</button></section>
         <section><div class="sa-row"><h2>Операции</h2><div class="sa-head-actions">
-          <button data-act="categories">Категории</button><button data-act="refresh">Обновить</button></div></div>
-        ${list.map(t => `<article>${entryHead(t)}
-          <small>${esc(t.date)} · ${t.owner === user.id ? 'Вы' : 'Партнёр'}</small>
-          ${t.owner === user.id ? `<div class="sa-row"><button data-act="edit" data-id="${esc(t.id)}">Изменить</button><button data-act="to-trash" data-id="${esc(t.id)}" aria-label="В корзину: ${esc(t.title)}">В корзину</button></div>` : ''}</article>`).join('') || '<p>Здесь появятся доходы и расходы.</p>'}</section>`}`, notice);
+          <button data-act="history">Поиск и фильтры</button><button data-act="categories">Категории</button><button data-act="budgets">Бюджеты</button><button data-act="refresh">Обновить</button></div></div>
+        ${list.map(entryRow).join('') || '<p>Здесь появятся доходы и расходы.</p>'}</section>`}`, notice);
   }
   function trashDashboard(notice = '') {
     const items = trashed?.map(t => {
@@ -219,8 +231,10 @@ export async function renderSecure(root, api) {
         user = pair = trashed = null; entries = []; scope = 'personal';
         walletScreen.reset();
         categoryScreen.reset();
+        budgetScreen.reset();
         authMode = 'login';
-        const saved = e.balanceRecorded ? 'Корректировка записана. ' : e.transferRecorded ? 'Перевод записан. ' : '';
+        const saved = e.balanceRecorded ? 'Корректировка записана. ' : e.transferRecorded ? 'Перевод записан. '
+          : e.budgetRecorded ? 'Месячный лимит сохранён. ' : '';
         return signedOut(saved + 'Сессия истекла. Войдите снова.');
       }
       root.querySelector('[role=status]').textContent = '';
@@ -261,6 +275,7 @@ export async function renderSecure(root, api) {
         user = pair = trashed = null; entries = []; scope = 'personal';
         walletScreen.reset();
         categoryScreen.reset();
+        budgetScreen.reset();
         authMode = 'login';
         signedOut('Вы вышли из аккаунта.');
         await logout;
@@ -276,6 +291,11 @@ export async function renderSecure(root, api) {
       if (act === 'categories') return categoryScreen.open(scope);
       if (act === 'category-back') { dashboard(); root.querySelector('[data-act=categories]')?.focus(); return; }
       if (act.startsWith('category-')) return categoryScreen.action(act,b.dataset.id);
+      if (act === 'budgets') return budgetScreen.open(scope);
+      if (act === 'budget-back') { dashboard(); root.querySelector('[data-act=budgets]')?.focus(); return; }
+      if (act.startsWith('budget-')) return budgetScreen.action(act,b.dataset.id);
+      if (act === 'history') return searchHistory();
+      if (act === 'history-back') { dashboard(); root.querySelector('[data-act=history]')?.focus(); return; }
       if (act === 'trash' || act === 'trash-refresh') return loadTrash();
       if (act === 'restore') {
         const t = trashed?.find(t => t.id === b.dataset.id && t.owner === user.id);
@@ -344,6 +364,7 @@ ${shared}Операцию можно восстановить в течение 
         case 'wallet-balance-review': return walletScreen.reviewBalance(values);
         case 'wallet-balance-confirm': return walletScreen.commitBalance();
         case 'category-save': return categoryScreen.save(f,values);
+        case 'budget-save': return budgetScreen.save(f,values);
         case 'save': {
           const amount = parseMoney(values.amount);
           if (!amount || !values.title.trim()) throw new Error('Укажите положительную сумму и название.');

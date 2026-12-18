@@ -33,6 +33,7 @@ jobs:
       - run: python test/secure-transfers-browser.py
       - run: python test/secure-wallet-balances-browser.py
       - run: python test/secure-categories-browser.py
+      - run: python test/secure-history-browser.py
   database-concurrency:
     runs-on: ubuntu-24.04
     steps:
