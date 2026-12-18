@@ -7,7 +7,7 @@
 
 ## Собрать предпросмотр
 
-На macOS нужен Node.js 22 или новее и Xcode 26.6 (iOS SDK 26.5, SPM).
+На macOS нужен Node.js 22 или новее и Xcode 26.3 (iOS SDK 26.2, SPM).
 Capacitor 8.7.1 зафиксирован в `mobile/package-lock.json` и `Package.swift`.
 Путь для macOS GitHub Runner указан в `ios-preview.yml`. В Xcode выберите
 схему App и симулятор iPhone. Без конфигурации сервера сборка намеренно
