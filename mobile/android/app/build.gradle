@@ -72,3 +72,5 @@ if (adsPreview) {
     }
     tasks.matching { it.name == 'preDebugBuild' }.configureEach { dependsOn(verifyAdsPreview) }
 }
+
+apply from: 'play-release.gradle'

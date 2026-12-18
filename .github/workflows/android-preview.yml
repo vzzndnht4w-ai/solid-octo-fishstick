@@ -1,4 +1,4 @@
-name: Android debug preview
+name: Android preview and release AAB
 
 on:
   pull_request:
@@ -69,5 +69,20 @@ jobs:
         with:
           name: we-money-android-sample-ads-preview
           path: mobile/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 7
+      - name: Validate release packaging tests
+        run: python3 -m unittest discover -s scripts -p 'test_build_android.py'
+      - name: Build and verify unsigned Release AAB
+        run: |
+          curl --fail --silent --show-error --location --retry 3 \
+            https://github.com/google/bundletool/releases/download/1.18.3/bundletool-all-1.18.3.jar \
+            --output "$RUNNER_TEMP/bundletool-all-1.18.3.jar"
+          python3 scripts/build-android.py unsigned --bundletool "$RUNNER_TEMP/bundletool-all-1.18.3.jar" \
+            --output "$RUNNER_TEMP/we-money-play-unsigned"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: we-money-android-unsigned-release-aab
+          path: ${{ runner.temp }}/we-money-play-unsigned/WeMoney-unsigned.aab
           if-no-files-found: error
           retention-days: 7
